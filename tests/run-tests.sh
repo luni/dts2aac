@@ -568,6 +568,10 @@ SH
     cat > "$case_dir/qaac" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "${1:-}" == "--check" ]]; then
+    printf 'native-qaac-check\n' >> calls.log
+    exit 0
+fi
 printf 'native-qaac\n' >> calls.log
 printf '%s\n' "${QAAC_COREAUDIO_DIR:-missing}" > coreaudio-dir.log
 out=''
@@ -596,7 +600,8 @@ SH
         bash ./dts2aac.sh aacname.FLAC.mkv >run.log 2>&1
     assert_file_exists 'output/aacname.AAC.mkv' 'native qaac output is muxed correctly'
     assert_eq "$(audio_summary output/aacname.AAC.mkv)" 'ger:AAC:true' 'native AAC output track codec'
-    assert_eq "$(head -n 1 calls.log)" 'native-qaac' 'native qaac shim is invoked'
+    assert_eq "$(head -n 1 calls.log)" 'native-qaac-check' 'native qaac runtime is checked before encoding'
+    assert_eq "$(tail -n 1 calls.log)" 'native-qaac' 'native qaac shim is invoked'
     assert_eq "$(cat coreaudio-dir.log)" "$case_dir" 'native backend derives QAAC_COREAUDIO_DIR from QAAC_PATH'
 }
 

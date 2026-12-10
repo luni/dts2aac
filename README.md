@@ -19,7 +19,7 @@ The default configuration targets DTS, DTS-HD, DTS:X, TrueHD, Dolby Atmos, E-AC-
 
 ## Requirements
 
-When using the Docker image, only Docker is required on the host. The image build downloads a pinned public [`luni/qaac-linux`](https://github.com/luni/qaac-linux) source revision and compiles a native Linux x86-64 `qaac` binary into the image; Wine is not installed in or required by the image. For direct host execution, the script requires Bash 4.3 or newer for `wait -n`, plus:
+When using the Docker image, only Docker is required on the host. The image build downloads a pinned, SHA-256-verified native Linux x86-64 `qaac` release binary from [`luni/qaac-linux`](https://github.com/luni/qaac-linux); Wine is not installed in or required by the image. For direct host execution, the script requires Bash 4.3 or newer for `wait -n`, plus:
 
 - `mkvmerge` and `mkvextract` from MKVToolNix
 - `ffmpeg`
@@ -48,7 +48,7 @@ chmod +x dts2aac.sh dts2aac-docker.sh install_deps.sh
 
 ### Running with Docker
 
-The Docker image uses a native Linux x86-64 `qaac` executable rather than Wine. It contains MKVToolNix, ffmpeg, FLAC, the CoreAudio runtime bootstrapper, and the compiled `qaac` binary. Only Docker is required on the host at build and conversion time.
+The Docker image uses a native Linux x86-64 `qaac` executable rather than Wine. It contains MKVToolNix, ffmpeg, FLAC, the CoreAudio runtime bootstrapper, and a pinned release binary from `luni/qaac-linux`. Only Docker is required on the host at build and conversion time.
 
 Build the image:
 
@@ -66,7 +66,7 @@ cd /path/to/mkv/files
 
 The wrapper mounts the current directory at `/media`, so input paths should be relative to that directory. Output files retain the invoking user's ownership. No Wine prefix is created or needed.
 
-The native `qaac` executable is compiled into the image. Apple's CoreAudio implementation is proprietary and is therefore not distributed inside the image. On the first conversion run, the wrapper assembles a pinned CoreAudio runtime in `~/.cache/dts2aac/qaac` from these sources:
+The native `qaac` executable is downloaded into the image as a pinned, SHA-256-verified release binary. Apple's CoreAudio implementation is proprietary and is therefore not distributed inside the image. On the first conversion run, the wrapper assembles a pinned CoreAudio runtime in `~/.cache/dts2aac/qaac` from these sources:
 
 - `QTfiles64.7z` 12.13.9.1 from [`AnimMouse/QTFiles`](https://github.com/AnimMouse/QTFiles), a third-party redistribution of Apple CoreAudio support files extracted from the iTunes installer
 - `QTfiles64-icudt62.dll.zst` 12.13.9.1, supplying the full ICU data library
@@ -74,6 +74,8 @@ The native `qaac` executable is compiled into the image. Apple's CoreAudio imple
 - Microsoft Visual C++ 2015 Redistributable x64 14.0.24123.0, downloaded directly from Microsoft and used only for `ucrtbase.dll`
 
 All downloaded artifacts are SHA-256 verified before extraction. The decompressed ICU data and extracted UCRT library are also hash-verified. Only the short-lived bootstrap container has network access; conversion containers run with `--network none`. The wrapper refreshes the managed runtime automatically when the pinned versions or bootstrap logic change. Runtimes are installed in immutable revision-specific directories beneath `~/.cache/dts2aac/qaac/revisions` and selected through an atomically updated `current` symlink, so an update cannot replace files while an active conversion is using them. Older revisions are retained because they may still be in use.
+
+The native backend uses the `qaac-linux` Win32/CoreFoundation compatibility layer rather than Wine. That layer implements the surface needed by the validated encoding paths, but it is intentionally less complete than a full Wine runtime. DTS2AAC uses a narrow and tested path - PCM WAV input encoded as AAC-LC with TVBR - so uncommon qaac input formats, DSP combinations, metadata paths, and playback features are outside the supported scope here.
 
 Set `DTS2AAC_CACHE_DIR` to change the cache location:
 
@@ -118,6 +120,12 @@ Install the runtime dependencies directly on the host, including Wine and 32-bit
 
 On amd64 systems the installer enables the `i386` package architecture when necessary so `wine32:i386` can be installed. It uses `sudo` automatically when run as an unprivileged user.
 
+For direct native qaac use without Wine, including the tools needed to assemble the CoreAudio runtime:
+
+```bash
+./install_deps.sh --native
+```
+
 For FLAC-only use without Wine:
 
 ```bash
@@ -130,7 +138,17 @@ For development and testing dependencies:
 ./install_deps.sh --dev
 ```
 
-`qaac.exe` and Apple's `CoreAudioToolbox.dll` are not Debian/Ubuntu packages and must be installed separately when using the default Wine backend. Set `QAAC_PATH` if they are not under `~/.wine/drive_c/qaac/qaac.exe`. For direct use of the native backend instead, build `qaac` from the `unix-coreaudio` branch of `luni/qaac-linux` and set `QAAC_BACKEND=native`, `QAAC_PATH`, and if necessary `QAAC_COREAUDIO_DIR`.
+`qaac.exe` and Apple's `CoreAudioToolbox.dll` are not Debian/Ubuntu packages and must be installed separately when using the default Wine backend. Set `QAAC_PATH` if they are not under `~/.wine/drive_c/qaac/qaac.exe`. For direct use of the native backend instead, download the x86-64 release binary from the [`luni/qaac-linux` releases](https://github.com/luni/qaac-linux/releases) and verify it against the published `SHA256SUMS`, or build `qaac` from the `unix-coreaudio` branch. Then set `QAAC_BACKEND=native`, `QAAC_PATH`, and if necessary `QAAC_COREAUDIO_DIR`.
+
+The same CoreAudio runtime used by Docker can be assembled directly on Debian/Ubuntu hosts when `curl`, `7z`, `cabextract`, `zstd`, and `flock` are installed:
+
+```bash
+./docker/qaac-bootstrap.sh "$HOME/.cache/dts2aac/qaac"
+QAAC_BACKEND=native \
+QAAC_PATH=/path/to/native/qaac \
+QAAC_COREAUDIO_DIR="$HOME/.cache/dts2aac/qaac/current" \
+./dts2aac.sh movie.mkv
+```
 
 ## Usage
 
@@ -262,6 +280,7 @@ flac -f -8 -o OUTPUT INPUT
 - `QAAC_BACKEND must be native or wine`: use one of the two supported backend names.
 - `qaac executable not found` with the Wine backend: install `qaac.exe` under Wine or set `QAAC_PATH`.
 - `native qaac executable not found` or `not executable`: set `QAAC_PATH` to the native Linux `qaac` executable.
+- `native qaac runtime initialization failed`: check `QAAC_COREAUDIO_DIR` and run `QAAC_COREAUDIO_DIR=... /path/to/native/qaac --check` directly for details.
 - `incomplete 64-bit CoreAudio runtime`: the managed download failed or `QAAC_HOST_DIR` lacks one of the twelve required DLLs.
 - `OUTPUT_EXT must be m4a or flac`: use one of the two supported values.
 - `LANG_OVERRIDE has N entries but FILE has M matching audio tracks`: make the override list length match the number of tracks selected for conversion.
@@ -282,7 +301,7 @@ Run the synthetic integration test suite:
 ./tests/run-tests.sh
 ```
 
-The tests generate small temporary Matroska files and cover codec-token renaming, language skipping and dropping, metadata preservation, original audio-track ordering, output filename collision detection, RF64-safe ffmpeg arguments, difficult filenames, batch processing, conversion parallelism, failure cleanup, and both AAC encoder command paths through controlled Wine and native `qaac` shims. They do not require a real Wine or CoreAudio installation.
+The tests generate small temporary Matroska files and cover codec-token renaming, language skipping and dropping, metadata preservation, original audio-track ordering, output filename collision detection, RF64-safe ffmpeg arguments, difficult filenames, batch processing, conversion parallelism, failure cleanup, native runtime preflight, and both AAC encoder command paths through controlled Wine and native `qaac` shims. They do not require a real Wine or CoreAudio installation.
 
 GitHub Actions runs the same checks automatically for pushes and pull requests.
 

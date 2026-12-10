@@ -124,6 +124,30 @@ initialize_wine_prefix() {
     fi
 }
 
+native_coreaudio_dir() {
+    if [[ -n "${QAAC_COREAUDIO_DIR:-}" ]]; then
+        printf '%s\n' "$QAAC_COREAUDIO_DIR"
+    else
+        dirname -- "$QAAC_PATH"
+    fi
+}
+
+validate_native_qaac_runtime() {
+    [[ "$OUTPUT_EXT" == "m4a" && "$QAAC_BACKEND" == "native" ]] || return 0
+
+    local coreaudio_dir qaac_check_output
+    coreaudio_dir=$(native_coreaudio_dir)
+    if ! qaac_check_output=$(QAAC_COREAUDIO_DIR="$coreaudio_dir" "$QAAC_PATH" --check 2>&1); then
+        [[ -z "$qaac_check_output" ]] || printf '%s\n' "$qaac_check_output" >&2
+        die "native qaac runtime initialization failed"
+    fi
+}
+
+initialize_encoder_runtime() {
+    initialize_wine_prefix
+    validate_native_qaac_runtime
+}
+
 codec_file_extension() {
     case "$1" in
         A_DTS*) printf '%s\n' "dts" ;;
@@ -291,10 +315,8 @@ convert_audio_file() {
     case "$OUTPUT_EXT" in
         m4a)
             if [[ "$QAAC_BACKEND" == "native" ]]; then
-                local coreaudio_dir="${QAAC_COREAUDIO_DIR:-}"
-                if [[ -z "$coreaudio_dir" ]]; then
-                    coreaudio_dir=$(dirname -- "$QAAC_PATH")
-                fi
+                local coreaudio_dir
+                coreaudio_dir=$(native_coreaudio_dir)
                 QAAC_COREAUDIO_DIR="$coreaudio_dir" "$QAAC_PATH" --tvbr 127 --quality 2 --verbose -o "$output_file" "$wav_file" || return 1
             else
                 wine "$QAAC_PATH" --tvbr 127 --quality 2 --verbose -o "$output_file" "$wav_file" || return 1
@@ -736,7 +758,7 @@ if (( $# > 0 )); then
     if ! check_output_collisions "$@"; then
         exit 1
     fi
-    initialize_wine_prefix
+    initialize_encoder_runtime
     status=0
     for input_file in "$@"; do
         if ! process_mkv "$input_file"; then
@@ -748,7 +770,7 @@ fi
 
 if compgen -G '*.mkv' >/dev/null; then
     check_dependencies
-    initialize_wine_prefix
+    initialize_encoder_runtime
     if ! run_batch; then
         exit 1
     fi

@@ -95,7 +95,9 @@ coreaudio_ready() {
     local qtfiles_dir="$dir"
     local file
 
-    if [[ -d "$dir/QTfiles64" ]]; then
+    if [[ -f "$dir/CoreAudioToolbox.dll" && -f "$dir/CoreFoundation.dll" ]]; then
+        qtfiles_dir="$dir"
+    elif [[ -d "$dir/QTfiles64" ]]; then
         qtfiles_dir="$dir/QTfiles64"
     fi
 

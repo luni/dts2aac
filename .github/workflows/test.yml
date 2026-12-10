@@ -57,22 +57,66 @@ jobs:
             command -v flock
             test -x /usr/local/bin/qaac
             test -x /usr/local/bin/qaac-bootstrap.sh
-            ! command -v wine
-            ! command -v wineboot
+            if command -v wine >/dev/null 2>&1; then
+              echo "wine must not be installed in the image" >&2
+              exit 1
+            fi
+            if command -v wineboot >/dev/null 2>&1; then
+              echo "wineboot must not be installed in the image" >&2
+              exit 1
+            fi
           '
 
-      - name: Validate CoreAudio bootstrap and native encoding
+      - name: Validate end-to-end wrapper conversion
         run: |
           set -euo pipefail
-          bootstrap_dir="$PWD/.ci-qaac"
-          mkdir -p "$bootstrap_dir"
+          repo_dir="$PWD"
+          cache_root="$repo_dir/.ci-cache"
+          work_dir="$repo_dir/.ci-docker-e2e"
+          mkdir -p "$cache_root" "$work_dir"
 
           docker run --rm \
             --user "$(id -u):$(id -g)" \
             -e HOME=/tmp \
-            -v "$bootstrap_dir:/qaac" \
-            --entrypoint /usr/local/bin/qaac-bootstrap.sh \
-            dts2aac:ci /qaac
+            -v "$work_dir:/media" \
+            -w /media \
+            --entrypoint bash \
+            dts2aac:ci -lc '
+              set -euo pipefail
+              ffmpeg -y -hide_banner -loglevel error \
+                -f lavfi -i sine=frequency=440:duration=1 \
+                -f lavfi -i sine=frequency=880:duration=1 \
+                -map 0:a -map 1:a -c:a flac \
+                -metadata:s:a:0 language=ger \
+                -metadata:s:a:1 language=jpn \
+                sample.FLAC.mkv
+            '
+
+          (
+            cd "$work_dir"
+            DTS2AAC_IMAGE=dts2aac:ci \
+            DTS2AAC_CACHE_DIR="$cache_root" \
+              "$repo_dir/dts2aac-docker.sh" sample.FLAC.mkv >conversion.log 2>&1
+          )
+
+          test -f "$work_dir/output/sample.AAC.mkv"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "$work_dir:/media" \
+            -w /media \
+            --entrypoint bash \
+            dts2aac:ci -lc '
+              set -euo pipefail
+              aac_count=$(mkvmerge -J output/sample.AAC.mkv |
+                jq "[.tracks[] | select(.type==\"audio\" and .codec==\"AAC\")] | length")
+              test "$aac_count" = 2
+            '
+
+      - name: Validate CoreAudio bootstrap and native encoding
+        run: |
+          set -euo pipefail
+          bootstrap_dir="$PWD/.ci-cache/qaac"
 
           test -L "$bootstrap_dir/current"
           qaac_mount_dir=$(cd "$bootstrap_dir/current" && pwd -P)
@@ -126,39 +170,34 @@ jobs:
               ffprobe -v error -select_streams a:0 \
                 -show_entries stream=codec_name,channels -of csv=p=0 test.m4a |
                 grep -qx "aac,6"
+
+              ffmpeg -y -hide_banner -loglevel error \
+                -f lavfi -i anullsrc=channel_layout=5.1:sample_rate=48000 \
+                -t 1 -c:a pcm_s24le -f wav -rf64 always test-rf64.wav
+              test "$(head -c 4 test-rf64.wav)" = RF64
+              /usr/local/bin/qaac --tvbr 127 --quality 2 -o test-rf64.m4a test-rf64.wav
+              ffprobe -v error -select_streams a:0 \
+                -show_entries stream=codec_name,channels -of csv=p=0 test-rf64.m4a |
+                grep -qx "aac,6"
             '
 
-      - name: Validate end-to-end Docker conversion
+      - name: Validate direct image entrypoint
         run: |
           set -euo pipefail
-          bootstrap_dir="$PWD/.ci-qaac"
-          work_dir="$PWD/.ci-docker-e2e"
-          mkdir -p "$work_dir"
+          bootstrap_dir="$PWD/.ci-cache/qaac"
           qaac_mount_dir=$(cd "$bootstrap_dir/current" && pwd -P)
+          source_dir="$PWD/.ci-docker-e2e"
+          direct_dir="$PWD/.ci-direct-e2e"
+          mkdir -p "$direct_dir"
+          cp "$source_dir/sample.FLAC.mkv" "$direct_dir/"
+
           docker run --rm \
             --network none \
             --user "$(id -u):$(id -g)" \
             -e HOME=/tmp \
-            -e QAAC_BACKEND=native \
-            -e QAAC_PATH=/usr/local/bin/qaac \
-            -e QAAC_COREAUDIO_DIR=/opt/qaac \
             -v "$qaac_mount_dir:/opt/qaac:ro" \
-            -v "$work_dir:/media" \
+            -v "$direct_dir:/media" \
             -w /media \
-            --entrypoint bash \
-            dts2aac:ci -lc '
-              set -euo pipefail
-              ffmpeg -y -hide_banner -loglevel error \
-                -f lavfi -i sine=frequency=440:duration=1 \
-                -f lavfi -i sine=frequency=880:duration=1 \
-                -map 0:a -map 1:a -c:a flac \
-                -metadata:s:a:0 language=ger \
-                -metadata:s:a:1 language=jpn \
-                sample.FLAC.mkv
+            dts2aac:ci sample.FLAC.mkv >"$direct_dir/conversion.log" 2>&1
 
-              /usr/local/bin/dts2aac.sh sample.FLAC.mkv >conversion.log 2>&1
-              test -f output/sample.AAC.mkv
-              aac_count=$(mkvmerge -J output/sample.AAC.mkv |
-                jq "[.tracks[] | select(.type==\"audio\" and .codec==\"AAC\")] | length")
-              test "$aac_count" = 2
-            '
+          test -f "$direct_dir/output/sample.AAC.mkv"

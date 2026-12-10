@@ -19,7 +19,7 @@ The default configuration targets DTS, DTS-HD, DTS:X, TrueHD, Dolby Atmos, E-AC-
 
 ## Requirements
 
-The script requires Bash 4.3 or newer for `wait -n`, plus:
+When using the Docker image, only Docker is required on the host; the image contains the other runtime dependencies. For direct host execution, the script requires Bash 4.3 or newer for `wait -n`, plus:
 
 - `mkvmerge` and `mkvextract` from MKVToolNix
 - `ffmpeg`
@@ -42,12 +42,40 @@ Set `QAAC_PATH` if `qaac.exe` is installed elsewhere.
 ```bash
 git clone git@github.com:luni/dts2aac.git
 cd dts2aac
-chmod +x dts2aac.sh install_deps.sh
+chmod +x dts2aac.sh dts2aac-docker.sh install_deps.sh
 ```
+
+### Running with Docker
+
+If you do not want to install Wine and its 32-bit dependencies on the host, use the Docker image instead. It contains MKVToolNix, ffmpeg, FLAC, Wine, and 32-bit Wine support. Docker is the only required host dependency.
+
+Build the image:
+
+```bash
+./dts2aac-docker.sh --build
+```
+
+Run it from the directory containing the input `.mkv` files:
+
+```bash
+cd /path/to/mkv/files
+/path/to/dts2aac/dts2aac-docker.sh movie.mkv
+/path/to/dts2aac/dts2aac-docker.sh
+```
+
+The wrapper mounts the current directory at `/media`, so input paths should be relative to that directory. Output files retain the invoking user's ownership. The Wine prefix is cached in `~/.cache/dts2aac/wineprefix` so it does not need to be recreated for every run.
+
+`qaac.exe` and Apple's proprietary `CoreAudioToolbox.dll` cannot be distributed in the image. By default the wrapper mounts `~/.wine/drive_c/qaac` read-only at `/opt/qaac`. Set `QAAC_HOST_DIR` if they are elsewhere:
+
+```bash
+QAAC_HOST_DIR=/path/to/qaac ./dts2aac-docker.sh movie.mkv
+```
+
+The image is named `dts2aac:latest` by default. Set `DTS2AAC_IMAGE` to use another image name. Re-run `./dts2aac-docker.sh --build` after updating the repository or changing `dts2aac.sh`.
 
 ### Installing dependencies on Debian/Ubuntu
 
-Install the runtime dependencies, including Wine and 32-bit Wine support for the 32-bit `qaac.exe`:
+Install the runtime dependencies directly on the host, including Wine and 32-bit Wine support for the 32-bit `qaac.exe`:
 
 ```bash
 ./install_deps.sh
@@ -201,8 +229,8 @@ flac -f -8 -o OUTPUT INPUT
 Run the syntax and static checks:
 
 ```bash
-bash -n dts2aac.sh install_deps.sh tests/run-tests.sh
-shellcheck -x dts2aac.sh install_deps.sh tests/run-tests.sh
+bash -n dts2aac.sh dts2aac-docker.sh install_deps.sh tests/run-tests.sh
+shellcheck -x dts2aac.sh dts2aac-docker.sh install_deps.sh tests/run-tests.sh
 ```
 
 Run the synthetic integration test suite:

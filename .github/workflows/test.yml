@@ -23,8 +23,33 @@ jobs:
 
       - name: Validate shell scripts
         run: |
-          bash -n dts2aac.sh install_deps.sh tests/run-tests.sh
-          shellcheck -x dts2aac.sh install_deps.sh tests/run-tests.sh
+          bash -n dts2aac.sh dts2aac-docker.sh install_deps.sh tests/run-tests.sh
+          shellcheck -x dts2aac.sh dts2aac-docker.sh install_deps.sh tests/run-tests.sh
 
       - name: Run integration tests
         run: ./tests/run-tests.sh
+
+  docker-image:
+    name: Docker image build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Build Docker image
+        run: docker build -t dts2aac:ci .
+
+      - name: Validate image contents
+        run: |
+          docker run --rm --entrypoint bash dts2aac:ci -lc '
+            command -v ffmpeg
+            command -v flac
+            command -v jq
+            command -v mkvmerge
+            command -v mkvextract
+            command -v wine
+            dpkg-query -W wine32:i386
+            wine --version
+          '

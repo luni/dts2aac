@@ -23,9 +23,11 @@ Options:
   -h, --help  show this help
 
 Environment:
-  DTS2AAC_IMAGE  image name to use, default: dts2aac:latest
-  QAAC_HOST_DIR  host directory containing qaac.exe and its DLLs,
-                 default: ~/.wine/drive_c/qaac
+  DTS2AAC_IMAGE      image name to use, default: dts2aac:latest
+  DTS2AAC_CACHE_DIR  cache directory, default: ${XDG_CACHE_HOME:-~/.cache}/dts2aac
+  QAAC_HOST_DIR      custom host directory containing qaac.exe and its DLLs;
+                     disables the automatic managed download
+  QAAC_AUTO_DOWNLOAD set to 0 to disable the automatic qaac runtime download
 EOF
 }
 
@@ -35,12 +37,47 @@ require_command() {
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 image_name="${DTS2AAC_IMAGE:-dts2aac:latest}"
-qaac_host_dir="${QAAC_HOST_DIR:-$HOME/.wine/drive_c/qaac}"
+cache_root="${DTS2AAC_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/dts2aac}"
+wineprefix_cache="$cache_root/wineprefix"
+managed_qaac_dir="$cache_root/qaac"
+qaac_auto_download="${QAAC_AUTO_DOWNLOAD:-1}"
 
 build_image() {
     require_command docker
     log "building image $image_name"
     docker build --file "$script_dir/Dockerfile" --tag "$image_name" "$script_dir"
+}
+
+qaac_ready() {
+    local dir="$1"
+
+    [[ -f "$dir/qaac.exe" ]] || return 1
+    [[ -f "$dir/CoreAudioToolbox.dll" || -f "$dir/QTfiles/CoreAudioToolbox.dll" ]]
+}
+
+managed_qaac_ready() {
+    local dir="$1"
+
+    qaac_ready "$dir" && [[ -f "$dir/.bootstrap-info" ]]
+}
+
+bootstrap_qaac() {
+    local target_dir="$1"
+
+    if ! docker run --rm --entrypoint test "$image_name" -x /usr/local/bin/qaac-bootstrap.sh >/dev/null 2>&1; then
+        log "image $image_name does not contain qaac-bootstrap.sh; rebuilding it"
+        build_image
+    fi
+
+    log "downloading the qaac runtime into $target_dir"
+    docker run --rm \
+        --cap-drop ALL \
+        --security-opt no-new-privileges \
+        --user "$(id -u):$(id -g)" \
+        -e HOME=/tmp \
+        -v "$target_dir:/qaac" \
+        --entrypoint /usr/local/bin/qaac-bootstrap.sh \
+        "$image_name" /qaac
 }
 
 while (( $# > 0 )); do
@@ -64,16 +101,40 @@ while (( $# > 0 )); do
     shift
 done
 
+[[ "$qaac_auto_download" == "0" || "$qaac_auto_download" == "1" ]] || \
+    die "QAAC_AUTO_DOWNLOAD must be 0 or 1, got: $qaac_auto_download"
+[[ "$cache_root" = /* ]] || die "DTS2AAC_CACHE_DIR must be an absolute path: $cache_root"
+if [[ -n "${QAAC_HOST_DIR:-}" && "$QAAC_HOST_DIR" != /* ]]; then
+    die "QAAC_HOST_DIR must be an absolute path: $QAAC_HOST_DIR"
+fi
+
 require_command docker
-[[ -d "$qaac_host_dir" ]] || die "qaac host directory not found: $qaac_host_dir"
-[[ -f "$qaac_host_dir/qaac.exe" ]] || die "qaac.exe not found in: $qaac_host_dir"
 
 if ! docker image inspect "$image_name" >/dev/null 2>&1; then
     build_image
 fi
 
-cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/dts2aac/wineprefix"
-mkdir -p -- "$cache_dir"
+if [[ -n "${QAAC_HOST_DIR:-}" ]]; then
+    qaac_host_dir="$QAAC_HOST_DIR"
+    [[ -d "$qaac_host_dir" ]] || die "qaac host directory not found: $qaac_host_dir"
+    qaac_ready "$qaac_host_dir" || \
+        die "qaac.exe or CoreAudioToolbox.dll not found in: $qaac_host_dir"
+else
+    qaac_host_dir="$managed_qaac_dir"
+    mkdir -p -- "$qaac_host_dir"
+
+    if ! managed_qaac_ready "$qaac_host_dir"; then
+        if [[ "$qaac_auto_download" != "1" ]]; then
+            die "qaac runtime is missing from $qaac_host_dir and QAAC_AUTO_DOWNLOAD=0"
+        fi
+        bootstrap_qaac "$qaac_host_dir"
+    fi
+
+    managed_qaac_ready "$qaac_host_dir" || \
+        die "qaac runtime bootstrap did not produce a complete installation in: $qaac_host_dir"
+fi
+
+mkdir -p -- "$wineprefix_cache"
 
 docker_args=(
     run
@@ -84,9 +145,10 @@ docker_args=(
     --security-opt no-new-privileges
     --user "$(id -u):$(id -g)"
     -e HOME=/tmp
+    -e WINEDEBUG=-all
     -e WINEPREFIX=/wineprefix
     -e QAAC_PATH=/opt/qaac/qaac.exe
-    -v "$cache_dir:/wineprefix"
+    -v "$wineprefix_cache:/wineprefix"
     -v "$qaac_host_dir:/opt/qaac:ro"
     -v "$PWD:/media"
     -w /media

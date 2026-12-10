@@ -23,8 +23,8 @@ jobs:
 
       - name: Validate shell scripts
         run: |
-          bash -n dts2aac.sh dts2aac-docker.sh install_deps.sh tests/run-tests.sh
-          shellcheck -x dts2aac.sh dts2aac-docker.sh install_deps.sh tests/run-tests.sh
+          bash -n dts2aac.sh dts2aac-docker.sh docker/qaac-bootstrap.sh install_deps.sh tests/run-tests.sh
+          shellcheck -x dts2aac.sh dts2aac-docker.sh docker/qaac-bootstrap.sh install_deps.sh tests/run-tests.sh
 
       - name: Run integration tests
         run: ./tests/run-tests.sh
@@ -44,12 +44,67 @@ jobs:
       - name: Validate image contents
         run: |
           docker run --rm --entrypoint bash dts2aac:ci -lc '
+            command -v 7z
+            command -v curl
             command -v ffmpeg
             command -v flac
             command -v jq
             command -v mkvmerge
             command -v mkvextract
+            command -v unzip
             command -v wine
+            test -x /usr/local/bin/qaac-bootstrap.sh
             dpkg-query -W wine32:i386
             wine --version
           '
+
+      - name: Validate qaac bootstrap
+        run: |
+          bootstrap_dir="$PWD/.ci-qaac"
+          wineprefix_dir="$PWD/.ci-wineprefix"
+          mkdir -p "$bootstrap_dir" "$wineprefix_dir"
+
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "$bootstrap_dir:/qaac" \
+            --entrypoint /usr/local/bin/qaac-bootstrap.sh \
+            dts2aac:ci /qaac
+
+          test -s "$bootstrap_dir/qaac.exe"
+          test -s "$bootstrap_dir/QTfiles/CoreAudioToolbox.dll"
+
+          docker run --rm \
+            --network none \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e WINEDEBUG=-all \
+            -e WINEPREFIX=/wineprefix \
+            -v "$wineprefix_dir:/wineprefix" \
+            -v "$bootstrap_dir:/opt/qaac:ro" \
+            --entrypoint wine \
+            dts2aac:ci /opt/qaac/qaac.exe --check
+
+          work_dir="$PWD/.ci-qaac-work"
+          mkdir -p "$work_dir"
+          docker run --rm \
+            --network none \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e WINEDEBUG=-all \
+            -e WINEPREFIX=/wineprefix \
+            -v "$wineprefix_dir:/wineprefix" \
+            -v "$bootstrap_dir:/opt/qaac:ro" \
+            -v "$work_dir:/work" \
+            -w /work \
+            --entrypoint bash \
+            dts2aac:ci -lc '
+              set -e
+              ffmpeg -y -hide_banner -loglevel error \
+                -f lavfi -i anullsrc=channel_layout=5.1:sample_rate=48000 \
+                -t 1 -c:a pcm_s24le test.wav
+              wine /opt/qaac/qaac.exe -V 63 -o test.m4a test.wav
+              ffprobe -v error -select_streams a:0 \
+                -show_entries stream=codec_name,channels -of csv=p=0 test.m4a |
+                grep -qx "aac,6"
+            '

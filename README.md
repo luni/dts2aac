@@ -29,13 +29,13 @@ When using the Docker image, only Docker is required on the host; the image cont
 - `flac` when `OUTPUT_EXT="flac"`
 - `wine` and a Windows `qaac.exe` when `OUTPUT_EXT="m4a"`
 
-The default AAC encoder path is:
+For direct host execution, the default AAC encoder path is:
 
 ```text
 ~/.wine/drive_c/qaac/qaac.exe
 ```
 
-Set `QAAC_PATH` if `qaac.exe` is installed elsewhere.
+Set `QAAC_PATH` if `qaac.exe` is installed elsewhere. This manual qaac setup is not needed when using the Docker wrapper's managed runtime.
 
 ## Installation
 
@@ -65,11 +65,26 @@ cd /path/to/mkv/files
 
 The wrapper mounts the current directory at `/media`, so input paths should be relative to that directory. Output files retain the invoking user's ownership. The Wine prefix is cached in `~/.cache/dts2aac/wineprefix` so it does not need to be recreated for every run.
 
-`qaac.exe` and Apple's proprietary `CoreAudioToolbox.dll` cannot be distributed in the image. By default the wrapper mounts `~/.wine/drive_c/qaac` read-only at `/opt/qaac`. Set `QAAC_HOST_DIR` if they are elsewhere:
+On the first conversion run, the wrapper automatically downloads a pinned qaac runtime into `~/.cache/dts2aac/qaac`:
+
+- qaac 3.07 from [`nu774/qaac`](https://github.com/nu774/qaac)
+- QTFiles 12.13.9.1 from [`AnimMouse/QTFiles`](https://github.com/AnimMouse/QTFiles), a third-party redistribution of Apple CoreAudio support files extracted from the iTunes installer
+
+Both archives are SHA-256 verified before use. Apple's files are proprietary, so they are downloaded at runtime into the user's cache instead of being distributed inside the Docker image. Only the short-lived bootstrap container has network access; conversion containers run with `--network none`.
+
+Set `DTS2AAC_CACHE_DIR` to change the cache location:
+
+```bash
+DTS2AAC_CACHE_DIR=/fast/cache/dts2aac /path/to/dts2aac/dts2aac-docker.sh
+```
+
+Set `QAAC_AUTO_DOWNLOAD=0` to disable the automatic download. To use your own qaac installation instead, set `QAAC_HOST_DIR`; the directory must contain `qaac.exe` plus `CoreAudioToolbox.dll` either directly or in a `QTfiles` subdirectory:
 
 ```bash
 QAAC_HOST_DIR=/path/to/qaac ./dts2aac-docker.sh movie.mkv
 ```
+
+If you do not want to use the third-party QTFiles distribution, extract the Apple support files yourself and use `QAAC_HOST_DIR`.
 
 The image is named `dts2aac:latest` by default. Set `DTS2AAC_IMAGE` to use another image name. Re-run `./dts2aac-docker.sh --build` after updating the repository or changing `dts2aac.sh`.
 
@@ -98,6 +113,8 @@ For development and testing dependencies:
 `qaac.exe` and Apple's `CoreAudioToolbox.dll` are not Debian/Ubuntu packages and must be installed separately. Set `QAAC_PATH` if they are not under `~/.wine/drive_c/qaac/qaac.exe`.
 
 ## Usage
+
+When using Docker, replace `./dts2aac.sh` with `./dts2aac-docker.sh` in the examples below and run the wrapper from the directory containing the input files.
 
 Process explicit files:
 

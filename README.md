@@ -42,8 +42,32 @@ Set `QAAC_PATH` if `qaac.exe` is installed elsewhere.
 ```bash
 git clone git@github.com:luni/dts2aac.git
 cd dts2aac
-chmod +x dts2aac.sh
+chmod +x dts2aac.sh install_deps.sh
 ```
+
+### Installing dependencies on Debian/Ubuntu
+
+Install the runtime dependencies, including Wine and 32-bit Wine support for the 32-bit `qaac.exe`:
+
+```bash
+./install_deps.sh
+```
+
+On amd64 systems the installer enables the `i386` package architecture when necessary so `wine32:i386` can be installed. It uses `sudo` automatically when run as an unprivileged user.
+
+For FLAC-only use without Wine:
+
+```bash
+./install_deps.sh --no-wine
+```
+
+For development and testing dependencies:
+
+```bash
+./install_deps.sh --dev
+```
+
+`qaac.exe` and Apple's `CoreAudioToolbox.dll` are not Debian/Ubuntu packages and must be installed separately. Set `QAAC_PATH` if they are not under `~/.wine/drive_c/qaac/qaac.exe`.
 
 ## Usage
 
@@ -177,8 +201,8 @@ flac -f -8 -o OUTPUT INPUT
 Run the syntax and static checks:
 
 ```bash
-bash -n dts2aac.sh tests/run-tests.sh
-shellcheck -x dts2aac.sh tests/run-tests.sh
+bash -n dts2aac.sh install_deps.sh tests/run-tests.sh
+shellcheck -x dts2aac.sh install_deps.sh tests/run-tests.sh
 ```
 
 Run the synthetic integration test suite:

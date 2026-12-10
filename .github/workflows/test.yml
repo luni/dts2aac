@@ -19,20 +19,12 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            ffmpeg \
-            flac \
-            jq \
-            mkvtoolnix \
-            python3 \
-            shellcheck
+        run: ./install_deps.sh --dev --no-wine
 
       - name: Validate shell scripts
         run: |
-          bash -n dts2aac.sh tests/run-tests.sh
-          shellcheck -x dts2aac.sh tests/run-tests.sh
+          bash -n dts2aac.sh install_deps.sh tests/run-tests.sh
+          shellcheck -x dts2aac.sh install_deps.sh tests/run-tests.sh
 
       - name: Run integration tests
         run: ./tests/run-tests.sh

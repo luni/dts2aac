@@ -66,14 +66,14 @@ cd /path/to/mkv/files
 
 The wrapper mounts the current directory at `/media`, so input paths should be relative to that directory. Output files retain the invoking user's ownership. No Wine prefix is created or needed.
 
-The native `qaac` executable is compiled into the image. Apple's CoreAudio implementation is proprietary and is therefore not distributed inside the image. On the first conversion run, the wrapper downloads a pinned CoreAudio runtime into `~/.cache/dts2aac/qaac` from [`AnimMouse/QTFiles`](https://github.com/AnimMouse/QTFiles), a third-party redistribution of support files extracted from Apple and Microsoft runtime installers:
+The native `qaac` executable is compiled into the image. Apple's CoreAudio implementation is proprietary and is therefore not distributed inside the image. On the first conversion run, the wrapper assembles a pinned CoreAudio runtime in `~/.cache/dts2aac/qaac` from these sources:
 
-- `QTfiles64.7z` 12.13.9.1
+- `QTfiles64.7z` 12.13.9.1 from [`AnimMouse/QTFiles`](https://github.com/AnimMouse/QTFiles), a third-party redistribution of Apple CoreAudio support files extracted from the iTunes installer
 - `QTfiles64-icudt62.dll.zst` 12.13.9.1, supplying the full ICU data library
 - `QTfiles64-MSVC.7z` 12.13.9.1, supplying the current MSVC runtime files
-- `QTfiles64-msvc.7z` 12.10.11, used only for `ucrtbase.dll` because the newer MSVC archive omits it
+- Microsoft Visual C++ 2015 Redistributable x64 14.0.24123.0, downloaded directly from Microsoft and used only for `ucrtbase.dll`
 
-All archives are SHA-256 verified before extraction. The decompressed ICU data and extracted UCRT library are also hash-verified. Only the short-lived bootstrap container has network access; conversion containers run with `--network none`. The wrapper refreshes the managed runtime automatically when the pinned versions or bootstrap logic change. Runtimes are installed in immutable revision-specific directories beneath `~/.cache/dts2aac/qaac/revisions` and selected through an atomically updated `current` symlink, so an update cannot replace files while an active conversion is using them. Older revisions are retained because they may still be in use.
+All downloaded artifacts are SHA-256 verified before extraction. The decompressed ICU data and extracted UCRT library are also hash-verified. Only the short-lived bootstrap container has network access; conversion containers run with `--network none`. The wrapper refreshes the managed runtime automatically when the pinned versions or bootstrap logic change. Runtimes are installed in immutable revision-specific directories beneath `~/.cache/dts2aac/qaac/revisions` and selected through an atomically updated `current` symlink, so an update cannot replace files while an active conversion is using them. Older revisions are retained because they may still be in use.
 
 Set `DTS2AAC_CACHE_DIR` to change the cache location:
 
@@ -104,7 +104,7 @@ The `icudt62.dll` file must be the full approximately 27 MiB ICU data library, n
 QAAC_HOST_DIR=/path/to/coreaudio-runtime ./dts2aac-docker.sh movie.mkv
 ```
 
-If you do not want to use the third-party QTFiles distribution, extract the required Apple and Microsoft support files yourself from legally obtained installers and use `QAAC_HOST_DIR`.
+If you do not want to use the third-party QTFiles distribution, extract the required Apple support files and Microsoft runtime files yourself from legally obtained installers and use `QAAC_HOST_DIR`.
 
 The image is named `dts2aac:latest` by default. Set `DTS2AAC_IMAGE` to use another image name. The wrapper rebuilds the image automatically when the local Docker inputs change; `./dts2aac-docker.sh --build` can be used to force a rebuild without converting anything.
 

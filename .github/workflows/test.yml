@@ -46,6 +46,7 @@ jobs:
           docker run --rm --entrypoint bash dts2aac:ci -lc '
             set -euo pipefail
             command -v 7z
+            command -v cabextract
             command -v curl
             command -v ffmpeg
             command -v flac

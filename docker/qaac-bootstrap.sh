@@ -11,10 +11,11 @@ readonly ICU_DLL_SHA256="45688da18174797bbf5df81f3c360af7fd65df5bc8339b0adf19d53
 readonly MSVC_URL="https://github.com/AnimMouse/QTFiles/releases/download/v${QTFILES_VERSION}/QTfiles64-MSVC.7z"
 readonly MSVC_SHA256="3dcc6888507672a27210f9c24568bc5436aef7d72a2d634d4083bbd96fc46daa"
 
-readonly UCRT_QTFILES_VERSION="12.10.11"
-readonly UCRT_URL="https://github.com/AnimMouse/QTFiles/releases/download/v${UCRT_QTFILES_VERSION}/QTfiles64-msvc.7z"
-readonly UCRT_SHA256="740977b8bcd259fe8e92d3e5c2585337f5ad2c2641f94bbda033bf9c8e8b6cdd"
-readonly UCRT_DLL_SHA256="8a80137b08dad99c22af911b84a20639b74009462a99cc35af911cc6749218be"
+readonly VCREDIST_VERSION="14.0.24123.0"
+readonly VCREDIST_URL="https://download.microsoft.com/download/0/6/4/064F84EA-D1DB-4EAA-9A5C-CC2F0FF6A638/vc_redist.x64.exe"
+readonly VCREDIST_SHA256="dd479820f34498c706bd61c4e7bdafc18a739e397762d7e16d7ad0b9a4cbd79f"
+readonly UCRT_CAB_SHA256="9e626c3a8ff5a31697994ac5ebfe749df96744038e822e65453ed9b2e9d6f73a"
+readonly UCRT_DLL_SHA256="7e9425672e6a1e00adab301f372e3d7145d2b8484d4b6823ef13484bdf67b858"
 
 bootstrap_revision=$(sha256sum < "$0")
 bootstrap_revision=${bootstrap_revision%% *}
@@ -131,13 +132,16 @@ download "$QTFILES_URL" "$tmp_dir/QTfiles64.7z" "$QTFILES_SHA256"
 download "$ICU_URL" "$tmp_dir/icudt62.dll.zst" "$ICU_SHA256"
 download "$MSVC_URL" "$tmp_dir/QTfiles64-MSVC.7z" "$MSVC_SHA256"
 
-log "downloading QTFiles64 MSVC/UCRT archive $UCRT_QTFILES_VERSION"
-download "$UCRT_URL" "$tmp_dir/QTfiles64-msvc.7z" "$UCRT_SHA256"
+log "downloading Microsoft Visual C++ redistributable $VCREDIST_VERSION"
+download "$VCREDIST_URL" "$tmp_dir/vc_redist.x64.exe" "$VCREDIST_SHA256"
 
-mkdir -p -- "$tmp_dir/qtfiles" "$tmp_dir/msvc" "$tmp_dir/ucrt"
+mkdir -p -- "$tmp_dir/qtfiles" "$tmp_dir/msvc" "$tmp_dir/vcredist"
 7z e -y "$tmp_dir/QTfiles64.7z" -o"$tmp_dir/qtfiles" >/dev/null
 7z e -y "$tmp_dir/QTfiles64-MSVC.7z" -o"$tmp_dir/msvc" >/dev/null
-7z e -y "$tmp_dir/QTfiles64-msvc.7z" -o"$tmp_dir/ucrt" >/dev/null
+cabextract -q -F a10 -d "$tmp_dir/vcredist" "$tmp_dir/vc_redist.x64.exe"
+require_file "$tmp_dir/vcredist/a10"
+verify_sha256 "$tmp_dir/vcredist/a10" "$UCRT_CAB_SHA256"
+cabextract -q -F ucrtbase.dll -d "$tmp_dir/qtfiles" "$tmp_dir/vcredist/a10"
 zstd -q -d -c "$tmp_dir/icudt62.dll.zst" > "$tmp_dir/qtfiles/icudt62.dll"
 verify_sha256 "$tmp_dir/qtfiles/icudt62.dll" "$ICU_DLL_SHA256"
 
@@ -145,7 +149,6 @@ cp -- "$tmp_dir/msvc/msvcp140.dll" \
       "$tmp_dir/msvc/vcruntime140.dll" \
       "$tmp_dir/msvc/vcruntime140_1.dll" \
       "$tmp_dir/qtfiles/"
-cp -- "$tmp_dir/ucrt/ucrtbase.dll" "$tmp_dir/qtfiles/"
 verify_sha256 "$tmp_dir/qtfiles/ucrtbase.dll" "$UCRT_DLL_SHA256"
 
 require_file "$tmp_dir/qtfiles/ASL.dll"
@@ -174,11 +177,11 @@ chmod -R u=rwX,go= "$staging_dir"
 cat >"$staging_dir/.bootstrap-info" <<EOFINFO
 bootstrap_revision=$bootstrap_revision
 qtfiles_version=$QTFILES_VERSION
-ucrt_qtfiles_version=$UCRT_QTFILES_VERSION
+vcredist_version=$VCREDIST_VERSION
 qtfiles_url=$QTFILES_URL
 icu_url=$ICU_URL
 msvc_url=$MSVC_URL
-ucrt_url=$UCRT_URL
+vcredist_url=$VCREDIST_URL
 EOFINFO
 chmod 600 "$staging_dir/.bootstrap-info"
 

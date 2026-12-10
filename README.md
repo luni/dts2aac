@@ -1,0 +1,175 @@
+# DTS2AAC
+
+`DTS2AAC` is a Bash utility for processing Matroska (`.mkv`) files with surround or lossless-capable audio tracks. It extracts matching audio tracks, converts them to AAC or FLAC, and muxes the result back into a new `.mkv` file under `output/`.
+
+The default configuration targets DTS, DTS-HD, DTS:X, TrueHD, Dolby Atmos, E-AC-3, AC-3, FLAC, and PCM audio tracks.
+
+## Features
+
+- Processes one file, several files, or every `.mkv` file in the current directory.
+- Preserves video, subtitle, attachment, and non-target audio tracks.
+- Replaces converted audio tracks with AAC `.m4a` or FLAC `.flac` tracks.
+- Supports per-language conversion skipping and complete language dropping.
+- Preserves useful track flags such as forced, commentary, original, hearing-impaired, visual-impaired, and text-description flags.
+- Chooses the default audio track from `DEFAULT_TRACK`, falling back to the original default track when necessary.
+- Runs files and tracks in parallel with configurable limits.
+- Skips files whose output already exists and does not modify the source `.mkv` files.
+- Uses a temporary directory for extracted and converted tracks.
+
+## Requirements
+
+The script requires Bash 4.3 or newer for `wait -n`, plus:
+
+- `mkvmerge` and `mkvextract` from MKVToolNix
+- `ffmpeg`
+- `jq`
+- `base64`
+- `xargs`
+- `flac` when `OUTPUT_EXT="flac"`
+- `wine` and a Windows `qaac.exe` when `OUTPUT_EXT="m4a"`
+
+The default AAC encoder path is:
+
+```text
+~/.wine/drive_c/qaac/qaac.exe
+```
+
+Set `QAAC_PATH` if `qaac.exe` is installed elsewhere.
+
+## Installation
+
+```bash
+git clone git@github.com:luni/dts2aac.git
+cd dts2aac
+chmod +x fix.sh
+```
+
+## Usage
+
+Process explicit files:
+
+```bash
+./fix.sh movie.mkv
+./fix.sh movie-a.mkv movie-b.mkv
+```
+
+Process every `.mkv` file in the current directory:
+
+```bash
+./fix.sh
+```
+
+Create `output/` automatically if needed. The input files are not changed; converted results are written to `output/`.
+
+For shell tracing during debugging:
+
+```bash
+DEBUG=1 ./fix.sh movie.mkv
+```
+
+`--worker` is an internal implementation detail used for parallel batch processing. Do not call it directly.
+
+## Configuration
+
+Configuration is done through variables near the top of `fix.sh`.
+
+```bash
+FILTER_TYPE="A_DTS|A_PCM|A_FLAC|A_EAC3|A_AC3|A_TRUEHD"
+FILE_EXT="dts"
+DEFAULT_TRACK="ger"
+OUTPUT_EXT="m4a"
+JOBS_PARALLEL=8
+TRACKS_PARALLEL=2
+DOWNMIX=0
+
+SKIP_CONVERSION_LANGUAGES=()
+DROP_LANGUAGES=()
+LANG_OVERRIDE=()
+# LANG_OVERRIDE=("ger" "jpn")
+
+QAAC_PATH="${QAAC_PATH:-$HOME/.wine/drive_c/qaac/qaac.exe}"
+```
+
+### Common settings
+
+| Variable | Purpose |
+| --- | --- |
+| `FILTER_TYPE` | Regular expression matched against Matroska audio codec IDs. |
+| `FILE_EXT` | Fallback extension for extracted tracks whose codec is not mapped by `codec_file_extension`. |
+| `DEFAULT_TRACK` | Preferred output language for the default audio track. |
+| `OUTPUT_EXT` | Audio output format: `m4a` for AAC through `qaac`, or `flac` for native FLAC. |
+| `JOBS_PARALLEL` | Maximum number of input files processed concurrently. |
+| `TRACKS_PARALLEL` | Maximum number of audio tracks converted concurrently within one file. |
+| `DOWNMIX` | Set to `1` to request stereo output from `ffmpeg`; otherwise surround channels are retained. |
+| `SKIP_CONVERSION_LANGUAGES` | Keep matching tracks in their original codec instead of converting them. |
+| `DROP_LANGUAGES` | Remove matching audio tracks from the output entirely. |
+| `LANG_OVERRIDE` | Replace output language codes for converted tracks; its entry count must match the number of converted tracks. |
+| `QAAC_PATH` | Path to the Windows `qaac.exe` executable, used only for `OUTPUT_EXT="m4a"`. |
+
+A language cannot appear in both `SKIP_CONVERSION_LANGUAGES` and `DROP_LANGUAGES`.
+
+### FLAC output example
+
+```bash
+OUTPUT_EXT="flac"
+```
+
+This requires the `flac` command. The final file is still a Matroska `.mkv`; `flac` refers to the encoded audio track inside it.
+
+### Parallelism example
+
+```bash
+JOBS_PARALLEL=4
+TRACKS_PARALLEL=1
+```
+
+## Output naming and structure
+
+Output files are written to `output/` as `.mkv` files. The script derives the filename from the input basename and replaces recognized codec tokens with the output codec label, such as `AAC` or `FLAC`.
+
+For example, an input name containing `DTS-HD` or `TrueHD` can produce a corresponding `AAC.mkv` or `FLAC.mkv` output name, depending on the converted tracks and configuration.
+
+If the destination file already exists, the input is skipped. Temporary work files are created below `output/.fixtmp.*` and removed when processing finishes.
+
+## Processing details
+
+For each input file, the script:
+
+1. Identifies the container and audio tracks with `mkvmerge -J` and `jq`.
+2. Selects audio tracks matching `FILTER_TYPE`.
+3. Drops tracks listed in `DROP_LANGUAGES` and skips conversion for tracks listed in `SKIP_CONVERSION_LANGUAGES`.
+4. Extracts selected tracks with `mkvextract`.
+5. Converts each extracted track to 24-bit PCM WAV with `ffmpeg`.
+6. Encodes the WAV as AAC through `qaac` or as FLAC through `flac`.
+7. Muxes retained tracks and converted tracks into a temporary `.mkv`.
+8. Moves the temporary result into `output/` without overwriting an existing file.
+
+AAC encoding currently uses these `qaac` options:
+
+```text
+--tvbr 127 --quality 2 --verbose
+```
+
+FLAC encoding uses:
+
+```text
+flac -f -8 -o OUTPUT INPUT
+```
+
+## Troubleshooting
+
+- `required command not found`: install the missing dependency listed above.
+- `qaac.exe not found`: install `qaac.exe` under Wine or set `QAAC_PATH`.
+- `OUTPUT_EXT must be m4a or flac`: use one of the two supported values.
+- `LANG_OVERRIDE has N entries but FILE has M matching audio tracks`: make the override list length match the number of tracks selected for conversion.
+- A file is skipped: check whether its expected output already exists in `output/`.
+
+Run the syntax and static checks before changing the script:
+
+```bash
+bash -n fix.sh && shellcheck -x fix.sh
+```
+
+## License
+
+This project is licensed under the MIT License. See `LICENSE`.

@@ -25,7 +25,7 @@ if [[ "${DEBUG:-0}" == "1" ]]; then
 fi
 
 log() {
-    printf '[fix.sh] %s\n' "$*" >&2
+    printf '[dts2aac.sh] %s\n' "$*" >&2
 }
 
 die() {

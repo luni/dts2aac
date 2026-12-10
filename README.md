@@ -13,6 +13,7 @@ The default configuration targets DTS, DTS-HD, DTS:X, TrueHD, Dolby Atmos, E-AC-
 - Preserves useful track flags such as forced, commentary, original, hearing-impaired, visual-impaired, and text-description flags.
 - Chooses the default audio track from `DEFAULT_TRACK`, falling back to the original default track when necessary.
 - Runs files and tracks in parallel with configurable limits.
+- Automatically replaces codec tokens such as `DTS`, `FLAC`, `TrueHD`, or `E-AC-3` in output filenames with `AAC` or `FLAC`.
 - Skips files whose output already exists and does not modify the source `.mkv` files.
 - Uses a temporary directory for extracted and converted tracks.
 
@@ -41,7 +42,7 @@ Set `QAAC_PATH` if `qaac.exe` is installed elsewhere.
 ```bash
 git clone git@github.com:luni/dts2aac.git
 cd dts2aac
-chmod +x fix.sh
+chmod +x dts2aac.sh
 ```
 
 ## Usage
@@ -49,14 +50,14 @@ chmod +x fix.sh
 Process explicit files:
 
 ```bash
-./fix.sh movie.mkv
-./fix.sh movie-a.mkv movie-b.mkv
+./dts2aac.sh movie.mkv
+./dts2aac.sh movie-a.mkv movie-b.mkv
 ```
 
 Process every `.mkv` file in the current directory:
 
 ```bash
-./fix.sh
+./dts2aac.sh
 ```
 
 Create `output/` automatically if needed. The input files are not changed; converted results are written to `output/`.
@@ -64,14 +65,14 @@ Create `output/` automatically if needed. The input files are not changed; conve
 For shell tracing during debugging:
 
 ```bash
-DEBUG=1 ./fix.sh movie.mkv
+DEBUG=1 ./dts2aac.sh movie.mkv
 ```
 
 `--worker` is an internal implementation detail used for parallel batch processing. Do not call it directly.
 
 ## Configuration
 
-Configuration is done through variables near the top of `fix.sh`.
+Configuration is done through variables near the top of `dts2aac.sh`.
 
 ```bash
 FILTER_TYPE="A_DTS|A_PCM|A_FLAC|A_EAC3|A_AC3|A_TRUEHD"
@@ -125,9 +126,16 @@ TRACKS_PARALLEL=1
 
 ## Output naming and structure
 
-Output files are written to `output/` as `.mkv` files. The script derives the filename from the input basename and replaces recognized codec tokens with the output codec label, such as `AAC` or `FLAC`.
+Output files are written to `output/` as `.mkv` files. The script derives the filename from the input basename, normalizes the container extension to lowercase `.mkv`, and replaces recognized codec tokens for the tracks actually being converted with the output codec label (`AAC` for `m4a`, or `FLAC` for `flac`).
 
-For example, an input name containing `DTS-HD` or `TrueHD` can produce a corresponding `AAC.mkv` or `FLAC.mkv` output name, depending on the converted tracks and configuration.
+For example, with `OUTPUT_EXT="m4a"`:
+
+```text
+Movie.German.DL.FLAC.1080p.mkv -> output/Movie.German.DL.AAC.1080p.mkv
+Movie.DTS-HD.MA.2024.mkv       -> output/Movie.AAC.2024.mkv
+```
+
+No manual rename pattern is required. Tokens embedded in larger alphanumeric words are left unchanged.
 
 If the destination file already exists, the input is skipped. Temporary work files are created below `output/.fixtmp.*` and removed when processing finishes.
 
@@ -164,11 +172,24 @@ flac -f -8 -o OUTPUT INPUT
 - `LANG_OVERRIDE has N entries but FILE has M matching audio tracks`: make the override list length match the number of tracks selected for conversion.
 - A file is skipped: check whether its expected output already exists in `output/`.
 
-Run the syntax and static checks before changing the script:
+## Testing
+
+Run the syntax and static checks:
 
 ```bash
-bash -n fix.sh && shellcheck -x fix.sh
+bash -n dts2aac.sh tests/run-tests.sh
+shellcheck -x dts2aac.sh tests/run-tests.sh
 ```
+
+Run the synthetic integration test suite:
+
+```bash
+./tests/run-tests.sh
+```
+
+The tests generate small temporary Matroska files and cover codec-token renaming, language skipping and dropping, metadata preservation, difficult filenames, batch processing, conversion parallelism, failure cleanup, and the AAC encoder command path through a controlled `qaac`/`wine` shim. They do not require a real Wine installation.
+
+GitHub Actions runs the same checks automatically for pushes and pull requests.
 
 ## License
 

@@ -1,0 +1,38 @@
+name: Tests
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+jobs:
+  shell-tests:
+    name: ShellCheck and integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg \
+            flac \
+            jq \
+            mkvtoolnix \
+            python3 \
+            shellcheck
+
+      - name: Validate shell scripts
+        run: |
+          bash -n dts2aac.sh tests/run-tests.sh
+          shellcheck -x dts2aac.sh tests/run-tests.sh
+
+      - name: Run integration tests
+        run: ./tests/run-tests.sh

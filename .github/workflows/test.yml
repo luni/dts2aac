@@ -39,11 +39,12 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Build Docker image
-        run: docker build -t dts2aac:ci .
+        run: DTS2AAC_IMAGE=dts2aac:ci ./dts2aac-docker.sh --build
 
       - name: Validate image contents
         run: |
           docker run --rm --entrypoint bash dts2aac:ci -lc '
+            set -euo pipefail
             command -v 7z
             command -v curl
             command -v ffmpeg
@@ -51,20 +52,19 @@ jobs:
             command -v jq
             command -v mkvmerge
             command -v mkvextract
-            command -v unzip
-            command -v wine
-            command -v wineboot
+            command -v zstd
             command -v flock
+            test -x /usr/local/bin/qaac
             test -x /usr/local/bin/qaac-bootstrap.sh
-            dpkg-query -W wine64
-            wine --version
+            ! command -v wine
+            ! command -v wineboot
           '
 
-      - name: Validate qaac bootstrap
+      - name: Validate CoreAudio bootstrap and native encoding
         run: |
+          set -euo pipefail
           bootstrap_dir="$PWD/.ci-qaac"
-          wineprefix_dir="$PWD/.ci-wineprefix"
-          mkdir -p "$bootstrap_dir" "$wineprefix_dir"
+          mkdir -p "$bootstrap_dir"
 
           docker run --rm \
             --user "$(id -u):$(id -g)" \
@@ -75,9 +75,24 @@ jobs:
 
           test -L "$bootstrap_dir/current"
           qaac_mount_dir=$(cd "$bootstrap_dir/current" && pwd -P)
+          qtfiles_dir="$qaac_mount_dir/QTfiles64"
           test "$qaac_mount_dir" != "$bootstrap_dir"
-          test -s "$qaac_mount_dir/qaac64.exe"
-          test -s "$qaac_mount_dir/QTfiles64/CoreAudioToolbox.dll"
+          for file in \
+            ASL.dll \
+            CoreAudioToolbox.dll \
+            CoreFoundation.dll \
+            icudt62.dll \
+            libdispatch.dll \
+            libicuin.dll \
+            libicuuc.dll \
+            msvcp140.dll \
+            objc.dll \
+            ucrtbase.dll \
+            vcruntime140.dll \
+            vcruntime140_1.dll; do
+            test -s "$qtfiles_dir/$file"
+          done
+          test "$(stat -c %s "$qtfiles_dir/icudt62.dll")" -gt 1000000
           test "$(stat -c %a "$bootstrap_dir")" = 700
           test "$(stat -c %a "$qaac_mount_dir")" = 700
 
@@ -85,12 +100,10 @@ jobs:
             --network none \
             --user "$(id -u):$(id -g)" \
             -e HOME=/tmp \
-            -e WINEDEBUG=-all \
-            -e WINEPREFIX=/wineprefix \
-            -v "$wineprefix_dir:/wineprefix" \
+            -e QAAC_COREAUDIO_DIR=/opt/qaac \
             -v "$qaac_mount_dir:/opt/qaac:ro" \
-            --entrypoint wine \
-            dts2aac:ci /opt/qaac/qaac64.exe --check
+            --entrypoint /usr/local/bin/qaac \
+            dts2aac:ci --check
 
           work_dir="$PWD/.ci-qaac-work"
           mkdir -p "$work_dir"
@@ -98,19 +111,17 @@ jobs:
             --network none \
             --user "$(id -u):$(id -g)" \
             -e HOME=/tmp \
-            -e WINEDEBUG=-all \
-            -e WINEPREFIX=/wineprefix \
-            -v "$wineprefix_dir:/wineprefix" \
+            -e QAAC_COREAUDIO_DIR=/opt/qaac \
             -v "$qaac_mount_dir:/opt/qaac:ro" \
             -v "$work_dir:/work" \
             -w /work \
             --entrypoint bash \
             dts2aac:ci -lc '
-              set -e
+              set -euo pipefail
               ffmpeg -y -hide_banner -loglevel error \
                 -f lavfi -i anullsrc=channel_layout=5.1:sample_rate=48000 \
                 -t 1 -c:a pcm_s24le test.wav
-              wine /opt/qaac/qaac64.exe -V 63 -o test.m4a test.wav
+              /usr/local/bin/qaac --tvbr 127 --quality 2 -o test.m4a test.wav
               ffprobe -v error -select_streams a:0 \
                 -show_entries stream=codec_name,channels -of csv=p=0 test.m4a |
                 grep -qx "aac,6"
@@ -118,19 +129,18 @@ jobs:
 
       - name: Validate end-to-end Docker conversion
         run: |
+          set -euo pipefail
           bootstrap_dir="$PWD/.ci-qaac"
-          wineprefix_dir="$PWD/.ci-wineprefix-e2e"
           work_dir="$PWD/.ci-docker-e2e"
-          mkdir -p "$wineprefix_dir" "$work_dir"
+          mkdir -p "$work_dir"
           qaac_mount_dir=$(cd "$bootstrap_dir/current" && pwd -P)
           docker run --rm \
             --network none \
             --user "$(id -u):$(id -g)" \
             -e HOME=/tmp \
-            -e WINEDEBUG=-all \
-            -e WINEPREFIX=/wineprefix \
-            -e QAAC_PATH=/opt/qaac/qaac64.exe \
-            -v "$wineprefix_dir:/wineprefix" \
+            -e QAAC_BACKEND=native \
+            -e QAAC_PATH=/usr/local/bin/qaac \
+            -e QAAC_COREAUDIO_DIR=/opt/qaac \
             -v "$qaac_mount_dir:/opt/qaac:ro" \
             -v "$work_dir:/media" \
             -w /media \
@@ -150,5 +160,4 @@ jobs:
               aac_count=$(mkvmerge -J output/sample.AAC.mkv |
                 jq "[.tracks[] | select(.type==\"audio\" and .codec==\"AAC\")] | length")
               test "$aac_count" = 2
-              ! grep -q "error opening file descriptor for wineserver tmpdir file" conversion.log
             '

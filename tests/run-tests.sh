@@ -547,6 +547,59 @@ SH
     assert_eq "$(head -n 1 calls.log)" 'wineboot' 'Wine prefix is initialized before encoding'
 }
 
+
+test_fake_native_qaac_aac_output() {
+    test_log 'testing AAC output path with a controlled native qaac shim'
+
+    local case_dir="$TEST_ROOT/fake-native-qaac"
+    prepare_variant "$case_dir"
+    mkdir -p "$case_dir/bin"
+    cat > "$case_dir/bin/wine" <<'SH'
+#!/usr/bin/env bash
+echo 'wine must not be used by the native backend' >&2
+exit 99
+SH
+    cat > "$case_dir/bin/wineboot" <<'SH'
+#!/usr/bin/env bash
+echo 'wineboot must not be used by the native backend' >&2
+exit 99
+SH
+    chmod +x "$case_dir/bin/wine" "$case_dir/bin/wineboot"
+    cat > "$case_dir/qaac" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'native-qaac\n' >> calls.log
+printf '%s\n' "${QAAC_COREAUDIO_DIR:-missing}" > coreaudio-dir.log
+out=''
+input=''
+while (($#)); do
+    case "$1" in
+        -o)
+            shift
+            out="${1:?missing output after -o}"
+            ;;
+        -*)
+            ;;
+        *)
+            input="$1"
+            ;;
+    esac
+    shift
+done
+[[ -n "$out" && -n "$input" ]] || exit 2
+ffmpeg -hide_banner -loglevel error -nostdin -y -i "$input" -c:a aac -b:a 192k "$out"
+SH
+    chmod +x "$case_dir/qaac"
+    cp "$ASSETS/aacname.FLAC.mkv" "$case_dir/"
+    cd "$case_dir"
+    PATH="$case_dir/bin:$PATH" QAAC_BACKEND=native QAAC_PATH="$case_dir/qaac" \
+        bash ./dts2aac.sh aacname.FLAC.mkv >run.log 2>&1
+    assert_file_exists 'output/aacname.AAC.mkv' 'native qaac output is muxed correctly'
+    assert_eq "$(audio_summary output/aacname.AAC.mkv)" 'ger:AAC:true' 'native AAC output track codec'
+    assert_eq "$(head -n 1 calls.log)" 'native-qaac' 'native qaac shim is invoked'
+    assert_eq "$(cat coreaudio-dir.log)" "$case_dir" 'native backend derives QAAC_COREAUDIO_DIR from QAAC_PATH'
+}
+
 main() {
     for cmd in ffmpeg mkvmerge mkvextract jq flac python3 base64 xargs flock; do
         require_command "$cmd"
@@ -561,6 +614,7 @@ main() {
     test_rf64_wav_option
     test_conversion_parallelism
     test_fake_qaac_aac_output
+    test_fake_native_qaac_aac_output
     test_log 'all tests passed'
 }
 

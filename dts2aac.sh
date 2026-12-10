@@ -18,6 +18,7 @@ DROP_LANGUAGES=()
 LANG_OVERRIDE=()
 # LANG_OVERRIDE=("ger" "jpn")
 
+QAAC_BACKEND="${QAAC_BACKEND:-wine}"
 QAAC_PATH="${QAAC_PATH:-$HOME/.wine/drive_c/qaac/qaac.exe}"
 
 if [[ "${DEBUG:-0}" == "1" ]]; then
@@ -64,6 +65,10 @@ validate_config() {
     [[ "$JOBS_PARALLEL" =~ ^[1-9][0-9]*$ ]] || die "JOBS_PARALLEL must be a positive integer"
     [[ "$TRACKS_PARALLEL" =~ ^[1-9][0-9]*$ ]] || die "TRACKS_PARALLEL must be a positive integer"
     [[ "$DOWNMIX" == "0" || "$DOWNMIX" == "1" ]] || die "DOWNMIX must be 0 or 1"
+    case "$QAAC_BACKEND" in
+        native|wine) ;;
+        *) die "QAAC_BACKEND must be native or wine, got: $QAAC_BACKEND" ;;
+    esac
     validate_language_entries "SKIP_CONVERSION_LANGUAGES" "${SKIP_CONVERSION_LANGUAGES[@]}"
     validate_language_entries "DROP_LANGUAGES" "${DROP_LANGUAGES[@]}"
 
@@ -83,10 +88,18 @@ check_dependencies() {
 
     case "$OUTPUT_EXT" in
         m4a)
-            require_command wine
-            require_command wineboot
-            require_command flock
-            [[ -f "$QAAC_PATH" ]] || die "qaac executable not found: $QAAC_PATH"
+            case "$QAAC_BACKEND" in
+                native)
+                    [[ -f "$QAAC_PATH" ]] || die "native qaac executable not found: $QAAC_PATH"
+                    [[ -x "$QAAC_PATH" ]] || die "native qaac path is not executable: $QAAC_PATH"
+                    ;;
+                wine)
+                    require_command wine
+                    require_command wineboot
+                    require_command flock
+                    [[ -f "$QAAC_PATH" ]] || die "qaac executable not found: $QAAC_PATH"
+                    ;;
+            esac
             ;;
         flac)
             require_command flac
@@ -98,7 +111,7 @@ check_dependencies() {
 }
 
 initialize_wine_prefix() {
-    [[ "$OUTPUT_EXT" == "m4a" ]] || return 0
+    [[ "$OUTPUT_EXT" == "m4a" && "$QAAC_BACKEND" == "wine" ]] || return 0
 
     local wine_prefix="${WINEPREFIX:-$HOME/.wine}"
     local lock_file="$wine_prefix/.dts2aac-wineboot.lock"
@@ -277,7 +290,15 @@ convert_audio_file() {
 
     case "$OUTPUT_EXT" in
         m4a)
-            wine "$QAAC_PATH" --tvbr 127 --quality 2 --verbose -o "$output_file" "$wav_file" || return 1
+            if [[ "$QAAC_BACKEND" == "native" ]]; then
+                local coreaudio_dir="${QAAC_COREAUDIO_DIR:-}"
+                if [[ -z "$coreaudio_dir" ]]; then
+                    coreaudio_dir=$(dirname -- "$QAAC_PATH")
+                fi
+                QAAC_COREAUDIO_DIR="$coreaudio_dir" "$QAAC_PATH" --tvbr 127 --quality 2 --verbose -o "$output_file" "$wav_file" || return 1
+            else
+                wine "$QAAC_PATH" --tvbr 127 --quality 2 --verbose -o "$output_file" "$wav_file" || return 1
+            fi
             ;;
         flac)
             flac -f -8 -o "$output_file" "$wav_file" || return 1

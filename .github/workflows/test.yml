@@ -109,3 +109,37 @@ jobs:
                 -show_entries stream=codec_name,channels -of csv=p=0 test.m4a |
                 grep -qx "aac,6"
             '
+
+      - name: Validate end-to-end Docker conversion
+        run: |
+          work_dir="$PWD/.ci-docker-e2e"
+          mkdir -p "$work_dir"
+          docker run --rm \
+            --network none \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e WINEDEBUG=-all \
+            -e WINEPREFIX=/wineprefix \
+            -e QAAC_PATH=/opt/qaac/qaac64.exe \
+            -v "$wineprefix_dir:/wineprefix" \
+            -v "$bootstrap_dir:/opt/qaac:ro" \
+            -v "$work_dir:/media" \
+            -w /media \
+            --entrypoint bash \
+            dts2aac:ci -lc '
+              set -euo pipefail
+              ffmpeg -y -hide_banner -loglevel error \
+                -f lavfi -i sine=frequency=440:duration=1 \
+                -f lavfi -i sine=frequency=880:duration=1 \
+                -map 0:a -map 1:a -c:a flac \
+                -metadata:s:a:0 language=ger \
+                -metadata:s:a:1 language=jpn \
+                sample.FLAC.mkv
+
+              /usr/local/bin/dts2aac.sh sample.FLAC.mkv >conversion.log 2>&1
+              test -f output/sample.AAC.mkv
+              aac_count=$(mkvmerge -J output/sample.AAC.mkv |
+                jq "[.tracks[] | select(.type==\"audio\" and .codec==\"AAC\")] | length")
+              test "$aac_count" = 2
+              ! grep -q "error opening file descriptor for wineserver tmpdir file" conversion.log
+            '

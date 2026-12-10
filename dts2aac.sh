@@ -85,6 +85,7 @@ check_dependencies() {
         m4a)
             require_command wine
             require_command wineboot
+            require_command flock
             [[ -f "$QAAC_PATH" ]] || die "qaac executable not found: $QAAC_PATH"
             ;;
         flac)
@@ -99,8 +100,12 @@ check_dependencies() {
 initialize_wine_prefix() {
     [[ "$OUTPUT_EXT" == "m4a" ]] || return 0
 
+    local wine_prefix="${WINEPREFIX:-$HOME/.wine}"
+    local lock_file="$wine_prefix/.dts2aac-wineboot.lock"
     local wineboot_output
-    if ! wineboot_output=$(wineboot --init 2>&1); then
+
+    mkdir -p -- "$wine_prefix"
+    if ! wineboot_output=$(flock -x -o "$lock_file" wineboot --init 2>&1); then
         [[ -z "$wineboot_output" ]] || printf '%s\n' "$wineboot_output" >&2
         die "Wine prefix initialization failed"
     fi

@@ -463,6 +463,7 @@ SH
     cp "$ASSETS/aacname.FLAC.mkv" "$case_dir/"
     cd "$case_dir"
     PATH="$case_dir/bin:$PATH" QAAC_PATH="$case_dir/qaac/qaac.exe" \
+        WINEPREFIX="$case_dir/wineprefix" \
         bash ./dts2aac.sh aacname.FLAC.mkv >run.log 2>&1
     assert_file_exists 'output/aacname.AAC.mkv' 'FLAC filename token is replaced automatically in AAC mode'
     assert_eq "$(audio_summary output/aacname.AAC.mkv)" 'ger:AAC:true' 'AAC output track is muxed correctly'
@@ -470,7 +471,7 @@ SH
 }
 
 main() {
-    for cmd in ffmpeg mkvmerge mkvextract jq flac python3 base64 xargs; do
+    for cmd in ffmpeg mkvmerge mkvextract jq flac python3 base64 xargs flock; do
         require_command "$cmd"
     done
     bash -n "$SRC"

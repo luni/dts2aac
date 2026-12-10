@@ -26,6 +26,7 @@ When using the Docker image, only Docker is required on the host; the image cont
 - `jq`
 - `base64`
 - `xargs`
+- `flock` when `OUTPUT_EXT="m4a"`
 - `flac` when `OUTPUT_EXT="flac"`
 - `wine` and a Windows `qaac.exe` when `OUTPUT_EXT="m4a"`
 
@@ -246,8 +247,8 @@ flac -f -8 -o OUTPUT INPUT
 Run the syntax and static checks:
 
 ```bash
-bash -n dts2aac.sh dts2aac-docker.sh install_deps.sh tests/run-tests.sh
-shellcheck -x dts2aac.sh dts2aac-docker.sh install_deps.sh tests/run-tests.sh
+bash -n dts2aac.sh dts2aac-docker.sh docker/qaac-bootstrap.sh install_deps.sh tests/run-tests.sh
+shellcheck -x dts2aac.sh dts2aac-docker.sh docker/qaac-bootstrap.sh install_deps.sh tests/run-tests.sh
 ```
 
 Run the synthetic integration test suite:

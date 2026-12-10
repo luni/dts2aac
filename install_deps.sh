@@ -84,6 +84,7 @@ packages=(
     flac
     coreutils
     findutils
+    util-linux
 )
 
 if (( install_dev != 0 )); then

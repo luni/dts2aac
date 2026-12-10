@@ -54,6 +54,7 @@ jobs:
             command -v unzip
             command -v wine
             command -v wineboot
+            command -v flock
             test -x /usr/local/bin/qaac-bootstrap.sh
             dpkg-query -W wine64
             wine --version
@@ -112,8 +113,10 @@ jobs:
 
       - name: Validate end-to-end Docker conversion
         run: |
+          bootstrap_dir="$PWD/.ci-qaac"
+          wineprefix_dir="$PWD/.ci-wineprefix-e2e"
           work_dir="$PWD/.ci-docker-e2e"
-          mkdir -p "$work_dir"
+          mkdir -p "$wineprefix_dir" "$work_dir"
           docker run --rm \
             --network none \
             --user "$(id -u):$(id -g)" \

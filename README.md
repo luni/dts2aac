@@ -71,7 +71,7 @@ On the first conversion run, the wrapper automatically downloads a pinned qaac r
 - qaac 3.07 from [`nu774/qaac`](https://github.com/nu774/qaac)
 - QTFiles64 12.13.9.1 from [`AnimMouse/QTFiles`](https://github.com/AnimMouse/QTFiles), a third-party redistribution of Apple CoreAudio support files extracted from the iTunes installer
 
-Both archives are SHA-256 verified before use. Apple's files are proprietary, so they are downloaded at runtime into the user's cache instead of being distributed inside the Docker image. Only the short-lived bootstrap container has network access; conversion containers run with `--network none`. The wrapper refreshes the managed runtime automatically when the pinned versions or bootstrap logic change.
+Both archives are SHA-256 verified before use. Apple's files are proprietary, so they are downloaded at runtime into the user's cache instead of being distributed inside the Docker image. Only the short-lived bootstrap container has network access; conversion containers run with `--network none`. The wrapper refreshes the managed runtime automatically when the pinned versions or bootstrap logic change. Runtimes are installed in immutable revision-specific directories beneath `~/.cache/dts2aac/qaac/revisions` and selected through an atomically updated `current` symlink, so an update cannot replace files while an active conversion is using them. Older revisions are retained because they may still be in use.
 
 Set `DTS2AAC_CACHE_DIR` to change the cache location:
 
@@ -207,7 +207,7 @@ Movie.DTS-HD.MA.2024.mkv       -> output/Movie.AAC.2024.mkv
 
 No manual rename pattern is required. Tokens embedded in larger alphanumeric words are left unchanged.
 
-If the destination file already exists, the input is skipped. Temporary work files are created below `output/.fixtmp.*` and removed when processing finishes.
+If the destination file already exists, the input is skipped. Before conversion starts, the script also checks whether distinct inputs in the same invocation would produce the same output path; such collisions are reported as errors instead of silently skipping one input or racing in batch mode. Temporary work files are created below `output/.fixtmp.*` and removed when processing finishes.
 
 ## Processing details
 
@@ -217,9 +217,9 @@ For each input file, the script:
 2. Selects audio tracks matching `FILTER_TYPE`.
 3. Drops tracks listed in `DROP_LANGUAGES` and skips conversion for tracks listed in `SKIP_CONVERSION_LANGUAGES`.
 4. Extracts selected tracks with `mkvextract`.
-5. Converts each extracted track to 24-bit PCM WAV with `ffmpeg`.
+5. Converts each extracted track to 24-bit PCM WAV with `ffmpeg`, using RF64 automatically when a WAV intermediate exceeds the normal 4 GiB RIFF limit.
 6. Encodes the WAV as AAC through `qaac` or as FLAC through `flac`.
-7. Muxes retained tracks and converted tracks into a temporary `.mkv`.
+7. Muxes retained tracks and converted tracks into a temporary `.mkv`, preserving the original relative audio-track positions.
 8. Moves the temporary result into `output/` without overwriting an existing file.
 
 AAC encoding currently uses these `qaac` options:
@@ -257,7 +257,7 @@ Run the synthetic integration test suite:
 ./tests/run-tests.sh
 ```
 
-The tests generate small temporary Matroska files and cover codec-token renaming, language skipping and dropping, metadata preservation, difficult filenames, batch processing, conversion parallelism, failure cleanup, and the AAC encoder command path through a controlled `qaac`/`wine` shim. They do not require a real Wine installation.
+The tests generate small temporary Matroska files and cover codec-token renaming, language skipping and dropping, metadata preservation, original audio-track ordering, output filename collision detection, RF64-safe ffmpeg arguments, difficult filenames, batch processing, conversion parallelism, failure cleanup, and the AAC encoder command path through a controlled `qaac`/`wine` shim. They do not require a real Wine installation.
 
 GitHub Actions runs the same checks automatically for pushes and pull requests.
 

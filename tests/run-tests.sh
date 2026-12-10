@@ -88,6 +88,8 @@ generate_assets() {
         -f lavfi -i sine=frequency=440:duration=1 \
         -c:a flac ger.flac
 
+    printf '1\n00:00:00,000 --> 00:00:00,500\ntest subtitle\n' > ger.srt
+
     mkvmerge -q -o multi.AC3.mkv video.mkv \
         --language 0:eng --default-track-flag 0:no eng.ac3 \
         --language 0:ger --default-track-flag 0:yes ger.ac3 \
@@ -102,6 +104,15 @@ generate_assets() {
     mkvmerge -q -o mixed.AC3.mkv video.mkv \
         --language 0:eng --default-track-flag 0:no eng.aac \
         --language 0:ger --default-track-flag 0:yes ger.ac3
+
+    mkvmerge -q -o retained-order.AC3.mkv \
+        --track-order 0:0,1:0,2:0,3:0,4:0,5:0 \
+        video.mkv \
+        --language 0:jpn --default-track-flag 0:no eng.aac \
+        --language 0:ger --default-track-flag 0:yes ger.ac3 \
+        --language 0:ger --default-track-flag 0:no ger.srt \
+        --language 0:eng --default-track-flag 0:no eng.aac \
+        --language 0:fra --default-track-flag 0:no fra.ac3
 
     mkvmerge -q -o engonly.AC3.mkv video.mkv \
         --language 0:eng --default-track-flag 0:yes eng.ac3
@@ -262,6 +273,21 @@ test_metadata_and_tracks() {
     assert_eq "$(audio_summary output/mixed.FLAC.mkv)" \
         'eng:AAC:false,ger:FLAC:true' \
         'non-matching audio tracks are retained unchanged'
+
+    case_dir="$TEST_ROOT/track-order"
+    prepare_variant "$case_dir" 'OUTPUT_EXT="m4a"=>OUTPUT_EXT="flac"'
+    cp "$ASSETS/retained-order.AC3.mkv" "$case_dir/"
+    cd "$case_dir"
+    bash ./dts2aac.sh retained-order.AC3.mkv >run.log 2>&1
+    assert_eq "$(audio_summary output/retained-order.FLAC.mkv)" \
+        'jpn:AAC:false,ger:FLAC:true,eng:AAC:false,fre:FLAC:false' \
+        'converted replacement tracks retain their original audio positions'
+    local full_track_order
+    full_track_order=$(mkvmerge -J output/retained-order.FLAC.mkv | jq -r \
+        '[.tracks[] | [.type, (.properties.language // "und")] | join(":")] | join(",")')
+    assert_eq "$full_track_order" \
+        'video:und,audio:jpn,audio:ger,subtitles:ger,audio:eng,audio:fre' \
+        'track ordering around non-audio tracks is preserved'
 }
 
 test_filenames_and_batch() {
@@ -322,6 +348,57 @@ test_filenames_and_batch() {
     fi
     grep -q 'one or more batch jobs failed' run.log || fail 'missing batch failure message'
     test_log 'ok: batch mode propagates worker failures'
+
+    case_dir="$TEST_ROOT/collision-explicit"
+    prepare_variant "$case_dir" 'OUTPUT_EXT="m4a"=>OUTPUT_EXT="flac"'
+    cp "$ASSETS/multi.AC3.mkv" "$case_dir/collision.AC3.mkv"
+    cp "$ASSETS/multi.AC3.mkv" "$case_dir/collision.AC3.MKV"
+    cd "$case_dir"
+    if bash ./dts2aac.sh collision.AC3.mkv collision.AC3.MKV >run.log 2>&1; then
+        fail 'explicit output collision unexpectedly succeeded'
+    fi
+    grep -q 'output filename collision' run.log || fail 'missing explicit collision error'
+    [[ ! -e output/collision.FLAC.mkv ]] || fail 'explicit collision produced an output despite failing'
+    test_log 'ok: explicit output filename collisions are rejected before conversion'
+
+    case_dir="$TEST_ROOT/collision-batch"
+    prepare_variant "$case_dir" \
+        'OUTPUT_EXT="m4a"=>OUTPUT_EXT="flac"' \
+        'JOBS_PARALLEL=8=>JOBS_PARALLEL=2'
+    cp "$ASSETS/multi.AC3.mkv" "$case_dir/collision.AC3.mkv"
+    cp "$ASSETS/multi.AC3.mkv" "$case_dir/collision.FLAC.mkv"
+    cd "$case_dir"
+    if bash ./dts2aac.sh >run.log 2>&1; then
+        fail 'batch output collision unexpectedly succeeded'
+    fi
+    grep -q 'output filename collision' run.log || fail 'missing batch collision error'
+    [[ ! -e output/collision.FLAC.mkv ]] || fail 'batch collision produced an output despite failing'
+    test_log 'ok: batch output filename collisions are rejected before workers start'
+}
+
+test_rf64_wav_option() {
+    test_log 'testing RF64-safe WAV conversion arguments'
+
+    local real_ffmpeg
+    real_ffmpeg=$(command -v ffmpeg)
+    local case_dir="$TEST_ROOT/rf64-args"
+    prepare_variant "$case_dir" 'OUTPUT_EXT="m4a"=>OUTPUT_EXT="flac"'
+    mkdir -p "$case_dir/bin"
+    cat > "$case_dir/bin/ffmpeg" <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "\${FFMPEG_ARGS_LOG:?}"
+exec "$real_ffmpeg" "\$@"
+SH
+    chmod +x "$case_dir/bin/ffmpeg"
+    cp "$ASSETS/aacname.FLAC.mkv" "$case_dir/"
+    cd "$case_dir"
+    : > ffmpeg-args.log
+    FFMPEG_ARGS_LOG="$case_dir/ffmpeg-args.log" PATH="$case_dir/bin:$PATH" \
+        bash ./dts2aac.sh aacname.FLAC.mkv >run.log 2>&1
+    assert_file_exists 'output/aacname.FLAC.mkv' 'RF64 argument regression conversion output'
+    grep -Eq '(^|[[:space:]])-rf64 auto([[:space:]]|$)' ffmpeg-args.log || \
+        fail 'ffmpeg WAV conversion did not use -rf64 auto'
+    test_log 'ok: ffmpeg WAV conversion uses -rf64 auto'
 }
 
 make_fake_flac() {
@@ -481,6 +558,7 @@ main() {
     test_language_filtering
     test_metadata_and_tracks
     test_filenames_and_batch
+    test_rf64_wav_option
     test_conversion_parallelism
     test_fake_qaac_aac_output
     test_log 'all tests passed'

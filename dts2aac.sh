@@ -264,6 +264,7 @@ convert_audio_file() {
         -map 0:a:0
         -c:a pcm_s24le
         -f wav
+        -rf64 auto
     )
 
     if [[ "$DOWNMIX" == "1" ]]; then
@@ -290,6 +291,7 @@ process_mkv() (
     set -Eeuo pipefail
 
     local input_file="$1"
+    local print_output_name_only="${2:-0}"
 
     if [[ "$input_file" != */* && "$input_file" == -* ]]; then
         input_file="./$input_file"
@@ -318,6 +320,18 @@ process_mkv() (
         log "error: unsupported or non-Matroska container: $input_file"
         return 1
     fi
+
+    local all_track_ids_text
+    if ! all_track_ids_text=$(jq -r '.tracks[]?.id' <<<"$identification"); then
+        log "error: could not parse track order metadata: $input_file"
+        return 1
+    fi
+
+    local -a all_track_ids=()
+    local ordered_track_id
+    while IFS= read -r ordered_track_id; do
+        [[ -n "$ordered_track_id" ]] && all_track_ids+=("$ordered_track_id")
+    done <<<"$all_track_ids_text"
 
     local encoded_tracks
     if ! encoded_tracks=$(jq -r '.tracks[]? | select(.type == "audio") | @base64' <<<"$identification"); then
@@ -400,6 +414,13 @@ process_mkv() (
         return 1
     fi
     local output_file="output/$output_name"
+
+    if [[ "$print_output_name_only" == "1" ]]; then
+        if [[ ! -e "$output_file" ]]; then
+            printf '%s\n' "$output_name"
+        fi
+        return 0
+    fi
 
     mkdir -p -- output
 
@@ -585,6 +606,27 @@ process_mkv() (
         merge_args+=("${converted_files[$i]}")
     done
 
+    local -a track_order_entries=()
+    local track_order_file_index
+    for ordered_track_id in "${all_track_ids[@]}"; do
+        if [[ -n "${drop_index_by_id[$ordered_track_id]+x}" ]]; then
+            continue
+        fi
+        if [[ -n "${convert_index_by_id[$ordered_track_id]+x}" ]]; then
+            track_order_file_index=$((convert_index_by_id[$ordered_track_id] + 1))
+            track_order_entries+=("$track_order_file_index:0")
+        else
+            track_order_entries+=("0:$ordered_track_id")
+        fi
+    done
+
+    if (( ${#track_order_entries[@]} > 0 )); then
+        local track_order
+        track_order=$(printf ',%s' "${track_order_entries[@]}")
+        track_order="${track_order#,}"
+        merge_args+=(--track-order "$track_order")
+    fi
+
     if ! mkvmerge "${merge_args[@]}"; then
         log "error: muxing failed for $input_file"
         return 1
@@ -606,6 +648,27 @@ process_mkv() (
     log "finished $output_file"
 )
 
+check_output_collisions() {
+    (( $# > 1 )) || return 0
+
+    local -A first_input_by_output=()
+    local input_file planned_output first_input
+
+    for input_file in "$@"; do
+        if ! planned_output=$(process_mkv "$input_file" 1 2>/dev/null); then
+            continue
+        fi
+        [[ -n "$planned_output" ]] || continue
+
+        if [[ -n "${first_input_by_output[$planned_output]+x}" ]]; then
+            first_input="${first_input_by_output[$planned_output]}"
+            log "error: output filename collision: $first_input and $input_file both produce output/$planned_output"
+            return 1
+        fi
+        first_input_by_output[$planned_output]="$input_file"
+    done
+}
+
 run_batch() {
     local -a files=(*.mkv)
     if (( ${#files[@]} == 0 )); then
@@ -622,6 +685,10 @@ run_batch() {
         else
             die "could not resolve script path: $0"
         fi
+    fi
+
+    if ! check_output_collisions "${files[@]}"; then
+        return 1
     fi
 
     if ! printf '%s\0' "${files[@]}" | xargs -0 -r -n 1 -P "$JOBS_PARALLEL" bash "$script_path" --worker; then
@@ -645,6 +712,9 @@ fi
 
 if (( $# > 0 )); then
     check_dependencies
+    if ! check_output_collisions "$@"; then
+        exit 1
+    fi
     initialize_wine_prefix
     status=0
     for input_file in "$@"; do

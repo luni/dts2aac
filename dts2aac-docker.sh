@@ -39,6 +39,7 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 image_name="${DTS2AAC_IMAGE:-dts2aac:latest}"
 expected_build_revision=$(cd "$script_dir" && sha256sum \
     Dockerfile \
+    .dockerignore \
     dts2aac.sh \
     docker/qaac-bootstrap.sh | sha256sum)
 expected_build_revision=${expected_build_revision%% *}
@@ -77,10 +78,16 @@ qaac_ready() {
 
 managed_qaac_ready() {
     local dir="$1"
+    local current_link="$dir/current"
+    local current_target
 
-    qaac_ready "$dir" && \
-        [[ -f "$dir/.bootstrap-info" ]] && \
-        grep -qx "bootstrap_revision=$expected_qaac_bootstrap_revision" "$dir/.bootstrap-info"
+    [[ -L "$current_link" ]] || return 1
+    current_target=$(readlink -- "$current_link") || return 1
+    [[ "$current_target" == "revisions/$expected_qaac_bootstrap_revision" ]] || return 1
+
+    qaac_ready "$current_link" && \
+        [[ -f "$current_link/.bootstrap-info" ]] && \
+        grep -qx "bootstrap_revision=$expected_qaac_bootstrap_revision" "$current_link/.bootstrap-info"
 }
 
 bootstrap_qaac() {
@@ -150,6 +157,9 @@ else
     managed_qaac_ready "$qaac_host_dir" || \
         die "qaac runtime bootstrap did not produce a complete installation in: $qaac_host_dir"
 fi
+
+qaac_host_dir=$(cd -- "$qaac_host_dir" && pwd -P) || \
+    die "could not resolve qaac host directory: $qaac_host_dir"
 
 mkdir -p -- "$wineprefix_cache"
 

@@ -73,8 +73,13 @@ jobs:
             --entrypoint /usr/local/bin/qaac-bootstrap.sh \
             dts2aac:ci /qaac
 
-          test -s "$bootstrap_dir/qaac64.exe"
-          test -s "$bootstrap_dir/QTfiles64/CoreAudioToolbox.dll"
+          test -L "$bootstrap_dir/current"
+          qaac_mount_dir=$(cd "$bootstrap_dir/current" && pwd -P)
+          test "$qaac_mount_dir" != "$bootstrap_dir"
+          test -s "$qaac_mount_dir/qaac64.exe"
+          test -s "$qaac_mount_dir/QTfiles64/CoreAudioToolbox.dll"
+          test "$(stat -c %a "$bootstrap_dir")" = 700
+          test "$(stat -c %a "$qaac_mount_dir")" = 700
 
           docker run --rm \
             --network none \
@@ -83,7 +88,7 @@ jobs:
             -e WINEDEBUG=-all \
             -e WINEPREFIX=/wineprefix \
             -v "$wineprefix_dir:/wineprefix" \
-            -v "$bootstrap_dir:/opt/qaac:ro" \
+            -v "$qaac_mount_dir:/opt/qaac:ro" \
             --entrypoint wine \
             dts2aac:ci /opt/qaac/qaac64.exe --check
 
@@ -96,7 +101,7 @@ jobs:
             -e WINEDEBUG=-all \
             -e WINEPREFIX=/wineprefix \
             -v "$wineprefix_dir:/wineprefix" \
-            -v "$bootstrap_dir:/opt/qaac:ro" \
+            -v "$qaac_mount_dir:/opt/qaac:ro" \
             -v "$work_dir:/work" \
             -w /work \
             --entrypoint bash \
@@ -117,6 +122,7 @@ jobs:
           wineprefix_dir="$PWD/.ci-wineprefix-e2e"
           work_dir="$PWD/.ci-docker-e2e"
           mkdir -p "$wineprefix_dir" "$work_dir"
+          qaac_mount_dir=$(cd "$bootstrap_dir/current" && pwd -P)
           docker run --rm \
             --network none \
             --user "$(id -u):$(id -g)" \
@@ -125,7 +131,7 @@ jobs:
             -e WINEPREFIX=/wineprefix \
             -e QAAC_PATH=/opt/qaac/qaac64.exe \
             -v "$wineprefix_dir:/wineprefix" \
-            -v "$bootstrap_dir:/opt/qaac:ro" \
+            -v "$qaac_mount_dir:/opt/qaac:ro" \
             -v "$work_dir:/media" \
             -w /media \
             --entrypoint bash \

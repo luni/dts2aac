@@ -10,6 +10,9 @@ readonly QTFILES_VERSION="12.13.9.1"
 readonly QTFILES_URL="https://github.com/AnimMouse/QTFiles/releases/download/v${QTFILES_VERSION}/QTfiles64.7z"
 readonly QTFILES_SHA256="a81ac9146e8daec8c681e1c8d49548a950f62bb5fe44bdcdaca5aabe3afb3b8f"
 
+bootstrap_revision=$(sha256sum < "$0")
+bootstrap_revision=${bootstrap_revision%% *}
+
 log() {
     printf '[qaac-bootstrap] %s\n' "$*" >&2
 }
@@ -50,7 +53,8 @@ mkdir -p -- "$target_dir"
 exec 9>"$target_dir/.bootstrap.lock"
 flock -x 9
 
-if [[ -f "$target_dir/qaac64.exe" && -f "$target_dir/QTfiles64/CoreAudioToolbox.dll" && -f "$target_dir/.bootstrap-info" ]]; then
+if [[ -f "$target_dir/qaac64.exe" && -f "$target_dir/QTfiles64/CoreAudioToolbox.dll" && -f "$target_dir/.bootstrap-info" ]] && \
+    grep -qx "bootstrap_revision=$bootstrap_revision" "$target_dir/.bootstrap-info"; then
     log "qaac runtime is already present in $target_dir"
     exit 0
 fi
@@ -94,10 +98,13 @@ mkdir -p -- "$target_dir/QTfiles64"
 cp -a -- "$tmp_dir/qtfiles/." "$target_dir/QTfiles64/"
 
 cat >"$target_dir/.bootstrap-info" <<EOF
+bootstrap_revision=$bootstrap_revision
 qaac_version=$QAAC_VERSION
 qtfiles_version=$QTFILES_VERSION
 qaac_url=$QAAC_URL
 qtfiles_url=$QTFILES_URL
 EOF
+
+chmod -R u=rwX,go= "$target_dir"
 
 log "installed qaac64 $QAAC_VERSION and QTFiles64 $QTFILES_VERSION in $target_dir"

@@ -70,7 +70,7 @@ On the first conversion run, the wrapper automatically downloads a pinned qaac r
 - qaac 3.07 from [`nu774/qaac`](https://github.com/nu774/qaac)
 - QTFiles64 12.13.9.1 from [`AnimMouse/QTFiles`](https://github.com/AnimMouse/QTFiles), a third-party redistribution of Apple CoreAudio support files extracted from the iTunes installer
 
-Both archives are SHA-256 verified before use. Apple's files are proprietary, so they are downloaded at runtime into the user's cache instead of being distributed inside the Docker image. Only the short-lived bootstrap container has network access; conversion containers run with `--network none`.
+Both archives are SHA-256 verified before use. Apple's files are proprietary, so they are downloaded at runtime into the user's cache instead of being distributed inside the Docker image. Only the short-lived bootstrap container has network access; conversion containers run with `--network none`. The wrapper refreshes the managed runtime automatically when the pinned versions or bootstrap logic change.
 
 Set `DTS2AAC_CACHE_DIR` to change the cache location:
 

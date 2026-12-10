@@ -42,6 +42,8 @@ expected_build_revision=$(cd "$script_dir" && sha256sum \
     dts2aac.sh \
     docker/qaac-bootstrap.sh | sha256sum)
 expected_build_revision=${expected_build_revision%% *}
+expected_qaac_bootstrap_revision=$(sha256sum < "$script_dir/docker/qaac-bootstrap.sh")
+expected_qaac_bootstrap_revision=${expected_qaac_bootstrap_revision%% *}
 cache_root="${DTS2AAC_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/dts2aac}"
 wineprefix_cache="$cache_root/wineprefix64"
 managed_qaac_dir="$cache_root/qaac"
@@ -76,7 +78,9 @@ qaac_ready() {
 managed_qaac_ready() {
     local dir="$1"
 
-    qaac_ready "$dir" && [[ -f "$dir/.bootstrap-info" ]]
+    qaac_ready "$dir" && \
+        [[ -f "$dir/.bootstrap-info" ]] && \
+        grep -qx "bootstrap_revision=$expected_qaac_bootstrap_revision" "$dir/.bootstrap-info"
 }
 
 bootstrap_qaac() {

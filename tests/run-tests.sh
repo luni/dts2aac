@@ -433,6 +433,7 @@ test_fake_qaac_aac_output() {
     cat > "$case_dir/bin/wine" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
+printf 'wine\n' >> calls.log
 out=''
 input=''
 while (($#)); do
@@ -453,12 +454,19 @@ done
 ffmpeg -hide_banner -loglevel error -nostdin -y -i "$input" -c:a aac -b:a 192k "$out"
 SH
     chmod +x "$case_dir/bin/wine"
+    cat > "$case_dir/bin/wineboot" <<'SH'
+#!/usr/bin/env bash
+printf 'wineboot\n' >> calls.log
+exit 0
+SH
+    chmod +x "$case_dir/bin/wineboot"
     cp "$ASSETS/aacname.FLAC.mkv" "$case_dir/"
     cd "$case_dir"
     PATH="$case_dir/bin:$PATH" QAAC_PATH="$case_dir/qaac/qaac.exe" \
         bash ./dts2aac.sh aacname.FLAC.mkv >run.log 2>&1
     assert_file_exists 'output/aacname.AAC.mkv' 'FLAC filename token is replaced automatically in AAC mode'
     assert_eq "$(audio_summary output/aacname.AAC.mkv)" 'ger:AAC:true' 'AAC output track is muxed correctly'
+    assert_eq "$(head -n 1 calls.log)" 'wineboot' 'Wine prefix is initialized before encoding'
 }
 
 main() {

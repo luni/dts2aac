@@ -84,7 +84,8 @@ check_dependencies() {
     case "$OUTPUT_EXT" in
         m4a)
             require_command wine
-            [[ -f "$QAAC_PATH" ]] || die "qaac.exe not found: $QAAC_PATH"
+            require_command wineboot
+            [[ -f "$QAAC_PATH" ]] || die "qaac executable not found: $QAAC_PATH"
             ;;
         flac)
             require_command flac
@@ -93,6 +94,16 @@ check_dependencies() {
             die "OUTPUT_EXT must be m4a or flac, got: $OUTPUT_EXT"
             ;;
     esac
+}
+
+initialize_wine_prefix() {
+    [[ "$OUTPUT_EXT" == "m4a" ]] || return 0
+
+    local wineboot_output
+    if ! wineboot_output=$(wineboot --init 2>&1); then
+        [[ -z "$wineboot_output" ]] || printf '%s\n' "$wineboot_output" >&2
+        die "Wine prefix initialization failed"
+    fi
 }
 
 codec_file_extension() {
@@ -629,6 +640,7 @@ fi
 
 if (( $# > 0 )); then
     check_dependencies
+    initialize_wine_prefix
     status=0
     for input_file in "$@"; do
         if ! process_mkv "$input_file"; then
@@ -640,6 +652,7 @@ fi
 
 if compgen -G '*.mkv' >/dev/null; then
     check_dependencies
+    initialize_wine_prefix
     if ! run_batch; then
         exit 1
     fi

@@ -47,7 +47,7 @@ chmod +x dts2aac.sh dts2aac-docker.sh install_deps.sh
 
 ### Running with Docker
 
-If you do not want to install Wine and its 32-bit dependencies on the host, use the Docker image instead. It contains MKVToolNix, ffmpeg, FLAC, Wine, and 32-bit Wine support. Docker is the only required host dependency.
+If you do not want to install Wine and its dependencies on the host, use the Docker image instead. It contains MKVToolNix, ffmpeg, FLAC, and 64-bit Wine support for `qaac64.exe`. Docker is the only required host dependency.
 
 Build the image:
 
@@ -63,12 +63,12 @@ cd /path/to/mkv/files
 /path/to/dts2aac/dts2aac-docker.sh
 ```
 
-The wrapper mounts the current directory at `/media`, so input paths should be relative to that directory. Output files retain the invoking user's ownership. The Wine prefix is cached in `~/.cache/dts2aac/wineprefix` so it does not need to be recreated for every run.
+The wrapper mounts the current directory at `/media`, so input paths should be relative to that directory. Output files retain the invoking user's ownership. The Wine prefix is cached in `~/.cache/dts2aac/wineprefix64` so it does not need to be recreated for every run.
 
 On the first conversion run, the wrapper automatically downloads a pinned qaac runtime into `~/.cache/dts2aac/qaac`:
 
 - qaac 3.07 from [`nu774/qaac`](https://github.com/nu774/qaac)
-- QTFiles 12.13.9.1 from [`AnimMouse/QTFiles`](https://github.com/AnimMouse/QTFiles), a third-party redistribution of Apple CoreAudio support files extracted from the iTunes installer
+- QTFiles64 12.13.9.1 from [`AnimMouse/QTFiles`](https://github.com/AnimMouse/QTFiles), a third-party redistribution of Apple CoreAudio support files extracted from the iTunes installer
 
 Both archives are SHA-256 verified before use. Apple's files are proprietary, so they are downloaded at runtime into the user's cache instead of being distributed inside the Docker image. Only the short-lived bootstrap container has network access; conversion containers run with `--network none`.
 
@@ -78,7 +78,7 @@ Set `DTS2AAC_CACHE_DIR` to change the cache location:
 DTS2AAC_CACHE_DIR=/fast/cache/dts2aac /path/to/dts2aac/dts2aac-docker.sh
 ```
 
-Set `QAAC_AUTO_DOWNLOAD=0` to disable the automatic download. To use your own qaac installation instead, set `QAAC_HOST_DIR`; the directory must contain `qaac.exe` plus `CoreAudioToolbox.dll` either directly or in a `QTfiles` subdirectory:
+Set `QAAC_AUTO_DOWNLOAD=0` to disable the automatic download. To use your own qaac installation instead, set `QAAC_HOST_DIR`; the directory must contain `qaac64.exe` plus 64-bit `CoreAudioToolbox.dll` either directly or in a `QTfiles64` subdirectory:
 
 ```bash
 QAAC_HOST_DIR=/path/to/qaac ./dts2aac-docker.sh movie.mkv
@@ -86,7 +86,7 @@ QAAC_HOST_DIR=/path/to/qaac ./dts2aac-docker.sh movie.mkv
 
 If you do not want to use the third-party QTFiles distribution, extract the Apple support files yourself and use `QAAC_HOST_DIR`.
 
-The image is named `dts2aac:latest` by default. Set `DTS2AAC_IMAGE` to use another image name. Re-run `./dts2aac-docker.sh --build` after updating the repository or changing `dts2aac.sh`.
+The image is named `dts2aac:latest` by default. Set `DTS2AAC_IMAGE` to use another image name. The wrapper rebuilds the image automatically when the local Docker inputs change; `./dts2aac-docker.sh --build` can be used to force a rebuild without converting anything.
 
 ### Installing dependencies on Debian/Ubuntu
 

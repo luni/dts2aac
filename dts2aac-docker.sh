@@ -25,7 +25,7 @@ Options:
 Environment:
   DTS2AAC_IMAGE      image name to use, default: dts2aac:latest
   DTS2AAC_CACHE_DIR  cache directory, default: ${XDG_CACHE_HOME:-~/.cache}/dts2aac
-  QAAC_HOST_DIR      custom host directory containing qaac.exe and its DLLs;
+  QAAC_HOST_DIR      custom host directory containing qaac64.exe and its DLLs;
                      disables the automatic managed download
   QAAC_AUTO_DOWNLOAD set to 0 to disable the automatic qaac runtime download
 EOF
@@ -37,22 +37,40 @@ require_command() {
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 image_name="${DTS2AAC_IMAGE:-dts2aac:latest}"
+expected_build_revision=$(cd "$script_dir" && sha256sum \
+    Dockerfile \
+    dts2aac.sh \
+    docker/qaac-bootstrap.sh | sha256sum)
+expected_build_revision=${expected_build_revision%% *}
 cache_root="${DTS2AAC_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/dts2aac}"
-wineprefix_cache="$cache_root/wineprefix"
+wineprefix_cache="$cache_root/wineprefix64"
 managed_qaac_dir="$cache_root/qaac"
 qaac_auto_download="${QAAC_AUTO_DOWNLOAD:-1}"
 
 build_image() {
     require_command docker
     log "building image $image_name"
-    docker build --file "$script_dir/Dockerfile" --tag "$image_name" "$script_dir"
+    docker build \
+        --build-arg "DTS2AAC_BUILD_REVISION=$expected_build_revision" \
+        --file "$script_dir/Dockerfile" \
+        --tag "$image_name" \
+        "$script_dir"
+}
+
+image_build_revision() {
+    docker image inspect "$image_name" \
+        --format '{{ index .Config.Labels "org.dts2aac.build-revision" }}' 2>/dev/null || true
+}
+
+image_is_current() {
+    [[ "$(image_build_revision)" == "$expected_build_revision" ]]
 }
 
 qaac_ready() {
     local dir="$1"
 
-    [[ -f "$dir/qaac.exe" ]] || return 1
-    [[ -f "$dir/CoreAudioToolbox.dll" || -f "$dir/QTfiles/CoreAudioToolbox.dll" ]]
+    [[ -f "$dir/qaac64.exe" ]] || return 1
+    [[ -f "$dir/CoreAudioToolbox.dll" || -f "$dir/QTfiles64/CoreAudioToolbox.dll" ]]
 }
 
 managed_qaac_ready() {
@@ -63,11 +81,6 @@ managed_qaac_ready() {
 
 bootstrap_qaac() {
     local target_dir="$1"
-
-    if ! docker run --rm --entrypoint test "$image_name" -x /usr/local/bin/qaac-bootstrap.sh >/dev/null 2>&1; then
-        log "image $image_name does not contain qaac-bootstrap.sh; rebuilding it"
-        build_image
-    fi
 
     log "downloading the qaac runtime into $target_dir"
     docker run --rm \
@@ -110,7 +123,7 @@ fi
 
 require_command docker
 
-if ! docker image inspect "$image_name" >/dev/null 2>&1; then
+if ! image_is_current; then
     build_image
 fi
 
@@ -118,7 +131,7 @@ if [[ -n "${QAAC_HOST_DIR:-}" ]]; then
     qaac_host_dir="$QAAC_HOST_DIR"
     [[ -d "$qaac_host_dir" ]] || die "qaac host directory not found: $qaac_host_dir"
     qaac_ready "$qaac_host_dir" || \
-        die "qaac.exe or CoreAudioToolbox.dll not found in: $qaac_host_dir"
+        die "qaac64.exe or CoreAudioToolbox.dll not found in: $qaac_host_dir"
 else
     qaac_host_dir="$managed_qaac_dir"
     mkdir -p -- "$qaac_host_dir"
@@ -147,7 +160,7 @@ docker_args=(
     -e HOME=/tmp
     -e WINEDEBUG=-all
     -e WINEPREFIX=/wineprefix
-    -e QAAC_PATH=/opt/qaac/qaac.exe
+    -e QAAC_PATH=/opt/qaac/qaac64.exe
     -v "$wineprefix_cache:/wineprefix"
     -v "$qaac_host_dir:/opt/qaac:ro"
     -v "$PWD:/media"

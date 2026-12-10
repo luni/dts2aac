@@ -53,8 +53,9 @@ jobs:
             command -v mkvextract
             command -v unzip
             command -v wine
+            command -v wineboot
             test -x /usr/local/bin/qaac-bootstrap.sh
-            dpkg-query -W wine32:i386
+            dpkg-query -W wine64
             wine --version
           '
 
@@ -71,8 +72,8 @@ jobs:
             --entrypoint /usr/local/bin/qaac-bootstrap.sh \
             dts2aac:ci /qaac
 
-          test -s "$bootstrap_dir/qaac.exe"
-          test -s "$bootstrap_dir/QTfiles/CoreAudioToolbox.dll"
+          test -s "$bootstrap_dir/qaac64.exe"
+          test -s "$bootstrap_dir/QTfiles64/CoreAudioToolbox.dll"
 
           docker run --rm \
             --network none \
@@ -83,7 +84,7 @@ jobs:
             -v "$wineprefix_dir:/wineprefix" \
             -v "$bootstrap_dir:/opt/qaac:ro" \
             --entrypoint wine \
-            dts2aac:ci /opt/qaac/qaac.exe --check
+            dts2aac:ci /opt/qaac/qaac64.exe --check
 
           work_dir="$PWD/.ci-qaac-work"
           mkdir -p "$work_dir"
@@ -103,7 +104,7 @@ jobs:
               ffmpeg -y -hide_banner -loglevel error \
                 -f lavfi -i anullsrc=channel_layout=5.1:sample_rate=48000 \
                 -t 1 -c:a pcm_s24le test.wav
-              wine /opt/qaac/qaac.exe -V 63 -o test.m4a test.wav
+              wine /opt/qaac/qaac64.exe -V 63 -o test.m4a test.wav
               ffprobe -v error -select_streams a:0 \
                 -show_entries stream=codec_name,channels -of csv=p=0 test.m4a |
                 grep -qx "aac,6"
